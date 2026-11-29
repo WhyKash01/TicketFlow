@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 @Data
 @Builder
@@ -22,5 +23,5 @@ public class TheatreDto {
     private BigDecimal longitude;
     private Integer totalScreens;
     private Boolean isActive;
+    private List<ScreenDto> screens;
 }
-

@@ -14,6 +14,7 @@ import java.time.LocalDate;
 public class MovieDto {
     private Long id;
     private String title;
+    private String slug;
     private String description;
     private String genre;
     private String language;
@@ -25,5 +26,5 @@ public class MovieDto {
     private String trailerUrl;
     private LocalDate releaseDate;
     private Boolean isTrending;
+    private Boolean isActive;
 }
-

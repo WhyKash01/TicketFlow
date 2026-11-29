@@ -10,6 +10,7 @@ import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
 
 @Data
 @Builder
@@ -18,6 +19,7 @@ import java.time.LocalTime;
 public class ShowDto {
     private Long id;
     private Long movieId;
+    private Long eventId;
     private Long theatreId;
     private Long screenId;
     private String movieTitle;
@@ -31,5 +33,5 @@ public class ShowDto {
     private ScreenFormat screenFormat;
     private BigDecimal basePrice;
     private ShowStatus status;
+    private List<ShowPriceTierDto> priceTiers;
 }
-
