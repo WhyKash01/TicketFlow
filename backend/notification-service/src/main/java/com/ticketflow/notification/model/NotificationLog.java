@@ -49,12 +49,17 @@ public class NotificationLog {
     @Builder.Default
     private String deliveryProvider = "MOCK_GATEWAY";
 
+    @Builder.Default
+    private Boolean isRead = false;
+
     private LocalDateTime sentAt;
+    private LocalDateTime readAt;
 
     @PrePersist
     public void prePersist() {
         if (sentAt == null) sentAt = LocalDateTime.now();
         if (status == null) status = "SENT";
         if (deliveryProvider == null) deliveryProvider = "MOCK_GATEWAY";
+        if (isRead == null) isRead = false;
     }
 }

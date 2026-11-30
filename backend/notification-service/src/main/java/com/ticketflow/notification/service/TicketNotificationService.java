@@ -1,9 +1,11 @@
 package com.ticketflow.notification.service;
 
+import com.ticketflow.common.dto.NotificationDto;
 import com.ticketflow.common.enums.NotificationChannel;
 import com.ticketflow.common.events.BookingCancelledEvent;
 import com.ticketflow.common.events.BookingConfirmedEvent;
 import com.ticketflow.common.events.PaymentRefundedEvent;
+import com.ticketflow.notification.mapper.NotificationMapper;
 import com.ticketflow.notification.model.NotificationLog;
 import com.ticketflow.notification.repository.NotificationLogRepository;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -20,6 +23,7 @@ import java.util.List;
 public class TicketNotificationService {
 
     private final NotificationLogRepository logRepository;
+    private final NotificationMapper notificationMapper;
 
     /**
      * Dispatches multi-channel booking confirmation (Email + SMS).
@@ -197,15 +201,56 @@ public class TicketNotificationService {
         log.info("Refund notification recorded for refundId: {}", event.getRefundId());
     }
 
-    public List<NotificationLog> getNotificationsForBooking(String bookingReference) {
-        return logRepository.findByBookingReferenceOrderBySentAtDesc(bookingReference);
+    @Transactional(readOnly = true)
+    public List<NotificationDto> getNotificationsForBooking(String bookingReference) {
+        return logRepository.findByBookingReferenceOrderBySentAtDesc(bookingReference).stream()
+                .map(notificationMapper::toDto)
+                .toList();
     }
 
-    public List<NotificationLog> getNotificationsForUser(String userId) {
-        return logRepository.findByUserIdOrderBySentAtDesc(userId);
+    @Transactional(readOnly = true)
+    public List<NotificationDto> getNotificationsForUser(String userId) {
+        return logRepository.findByUserIdOrderBySentAtDesc(userId).stream()
+                .map(notificationMapper::toDto)
+                .toList();
     }
 
-    public List<NotificationLog> getNotificationsForRecipient(String recipient) {
-        return logRepository.findByRecipientOrderBySentAtDesc(recipient);
+    @Transactional(readOnly = true)
+    public List<NotificationDto> getNotificationsForRecipient(String recipient) {
+        return logRepository.findByRecipientOrderBySentAtDesc(recipient).stream()
+                .map(notificationMapper::toDto)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public long getUnreadCount(String userId) {
+        return logRepository.countByUserIdAndIsReadFalse(userId);
+    }
+
+    @Transactional
+    public Optional<NotificationDto> markAsRead(Long notificationId) {
+        return logRepository.findById(notificationId).map(notif -> {
+            if (!Boolean.TRUE.equals(notif.getIsRead())) {
+                notif.setIsRead(true);
+                notif.setReadAt(LocalDateTime.now());
+                notif = logRepository.save(notif);
+            }
+            return notificationMapper.toDto(notif);
+        });
+    }
+
+    @Transactional
+    public int markAllAsRead(String userId) {
+        List<NotificationLog> unread = logRepository.findByUserIdAndIsReadFalseOrderBySentAtDesc(userId);
+        if (unread.isEmpty()) {
+            return 0;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        for (NotificationLog notif : unread) {
+            notif.setIsRead(true);
+            notif.setReadAt(now);
+        }
+        logRepository.saveAll(unread);
+        return unread.size();
     }
 }
