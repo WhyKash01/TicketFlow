@@ -15,7 +15,12 @@ public class ScreenSeatDto {
     private Long screenId;
     private String seatNumber;
     private String rowName;
+    private Integer rowOrder;
     private Integer colIndex;
     private SeatTier defaultTier;
+    private String tierLabel;
+    private Double seatWidth;
+    private String levelName;
+    private Boolean hasWalkwayAfter;
     private Boolean isAccessible;
 }

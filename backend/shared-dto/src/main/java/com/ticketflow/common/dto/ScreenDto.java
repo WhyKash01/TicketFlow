@@ -15,6 +15,9 @@ public class ScreenDto {
     private Long theatreId;
     private String name;
     private ScreenFormat screenFormat;
+    private String layoutCode;
+    private String layoutCategory;
+    private String seatUnit;
     private Integer totalRows;
     private Integer seatsPerRow;
     private Integer totalCapacity;

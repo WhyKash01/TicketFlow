@@ -1,5 +1,6 @@
 package com.ticketflow.catalog.controller;
 
+import com.ticketflow.catalog.config.CinemaLayoutTemplateRegistry;
 import com.ticketflow.catalog.service.CatalogService;
 import com.ticketflow.common.dto.MovieDto;
 import com.ticketflow.common.dto.ScreenDto;
@@ -38,6 +39,9 @@ class CatalogControllersTest {
 
     @MockBean
     private CatalogService catalogService;
+
+    @MockBean
+    private CinemaLayoutTemplateRegistry layoutRegistry;
 
     @Test
     @DisplayName("GET /api/catalog/movies returns MovieDto list")

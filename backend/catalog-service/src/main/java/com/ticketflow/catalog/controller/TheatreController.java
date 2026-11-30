@@ -1,5 +1,6 @@
 package com.ticketflow.catalog.controller;
 
+import com.ticketflow.catalog.config.CinemaLayoutTemplateRegistry;
 import com.ticketflow.catalog.model.Screen;
 import com.ticketflow.catalog.model.Theatre;
 import com.ticketflow.catalog.service.CatalogService;
@@ -19,6 +20,12 @@ import java.util.List;
 @CrossOrigin(origins = "*")
 public class TheatreController {
     private final CatalogService catalogService;
+    private final CinemaLayoutTemplateRegistry layoutRegistry;
+
+    @GetMapping("/layouts")
+    public ResponseEntity<ApiResponse<List<CinemaLayoutTemplateRegistry.LayoutMetadata>>> getAvailableLayouts() {
+        return ResponseEntity.ok(ApiResponse.success(layoutRegistry.getAllLayouts(), "All 18 cinema layouts retrieved"));
+    }
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<TheatreDto>>> getTheatres(@RequestParam(required = false) String city) {

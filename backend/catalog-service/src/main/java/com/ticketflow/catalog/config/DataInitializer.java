@@ -29,6 +29,7 @@ public class DataInitializer implements CommandLineRunner {
     private final ScreenRepository screenRepository;
     private final ScreenSeatRepository screenSeatRepository;
     private final ShowRepository showRepository;
+    private final CinemaLayoutTemplateRegistry layoutRegistry;
 
     @Override
     public void run(String... args) {
@@ -191,79 +192,84 @@ public class DataInitializer implements CommandLineRunner {
                 .totalScreens(1)
                 .build());
 
-        // 4. Screens & Physical Seating Layout Templates (ScreenSeat)
-        Screen sMum1 = createScreenWithSeats(tMum1, "Audi 1 (IMAX Laser)", ScreenFormat.IMAX_3D, 8, 12);
-        Screen sMum2 = createScreenWithSeats(tMum1, "Audi 2 (Dolby Atmos)", ScreenFormat.DOLBY_ATMOS, 8, 12);
-        Screen sMum3 = createScreenWithSeats(tMum2, "Screen 1 (Insignia 4DX)", ScreenFormat.FOUR_DX, 8, 12);
-        Screen sDel1 = createScreenWithSeats(tDel1, "Director's Cut Screen 1", ScreenFormat.DOLBY_ATMOS, 8, 12);
-        Screen sBlr1 = createScreenWithSeats(tBlr1, "IMAX Screen 1", ScreenFormat.IMAX_3D, 8, 12);
-        Screen sHyd1 = createScreenWithSeats(tHyd1, "Screen 1 (Laser 4K)", ScreenFormat.DOLBY_ATMOS, 8, 12);
+        // 4. Screens & Physical Seating Layout Templates (All 18 Real-World Cinema Layouts)
+        Screen sMumImax = createScreenFromLayout(tMum1, "Audi 1 (IMAX Laser)", "imax");
+        Screen sMumAtmos = createScreenFromLayout(tMum1, "Audi 2 (Dolby Atmos)", "dolby_atmos");
+        Screen sMumFlagship = createScreenFromLayout(tMum1, "Audi 3 (Flagship Multiplex)", "flagship_multiplex");
+        Screen sMumPlayhouse = createScreenFromLayout(tMum1, "Audi 4 (PVR Playhouse)", "pvr_playhouse");
+        Screen sMum4dx = createScreenFromLayout(tMum2, "Screen 1 (4DX Motion)", "4dx");
+        Screen sMumInsignia = createScreenFromLayout(tMum2, "Screen 2 (INOX Insignia)", "inox_insignia");
+        Screen sMumClassic = createScreenFromLayout(tMum2, "Liberty Heritage (Lower + Balcony)", "classic_single_screen");
+        Screen sMumDriveIn = createScreenFromLayout(tMum2, "Jio Drive-In Open Air", "drive_in");
 
-        // 5. Shows & Tier Pricing
+        Screen sDelLuxe = createScreenFromLayout(tDel1, "Director's Cut Luxe", "directors_cut_luxe");
+        Screen sDelPxl = createScreenFromLayout(tDel1, "P[XL] EPIQ PLF", "pxl_epiq");
+        Screen sDelStandard = createScreenFromLayout(tDel1, "Audi 3 (Standard Multiplex)", "standard_multiplex");
+        Screen sDelMx4d = createScreenFromLayout(tDel1, "Screen 4 (MX4D)", "mx4d");
+        Screen sDelSingle = createScreenFromLayout(tDel1, "Plaza Upgraded + VIP Boxes", "upgraded_single_screen");
+
+        Screen sBlrImax = createScreenFromLayout(tBlr1, "IMAX Screen 1", "imax");
+        Screen sBlrOnyx = createScreenFromLayout(tBlr1, "Samsung Onyx LED", "samsung_onyx");
+        Screen sBlrVip = createScreenFromLayout(tBlr1, "Cinépolis VIP Lounge", "cinepolis_vip");
+        Screen sBlrCompact = createScreenFromLayout(tBlr1, "Audi 4 (Compact Multiplex)", "compact_multiplex");
+
+        Screen sHydAtmos = createScreenFromLayout(tHyd1, "Screen 1 (Dolby Atmos)", "dolby_atmos");
+        Screen sHydIce = createScreenFromLayout(tHyd1, "Screen 2 (ScreenX / ICE)", "screenx_ice");
+        Screen sHydCorner = createScreenFromLayout(tHyd1, "Screen 3 (Asymmetric Hall)", "asymmetric_corner");
+
+        // 5. Shows & Tier Pricing (Today)
         LocalDate today = LocalDate.now();
 
-        // Mumbai Shows
-        createShow(m1, tMum1, sMum1, today, LocalTime.of(14, 30), LocalTime.of(17, 15), "IMAX 12-Track Audio", ScreenFormat.IMAX_3D, new BigDecimal("490.00"));
-        createShow(m1, tMum1, sMum1, today, LocalTime.of(19, 00), LocalTime.of(21, 45), "IMAX 12-Track Audio", ScreenFormat.IMAX_3D, new BigDecimal("550.00"));
-        createShow(m2, tMum1, sMum2, today, LocalTime.of(16, 00), LocalTime.of(19, 00), "Dolby Atmos 64-Channel", ScreenFormat.DOLBY_ATMOS, new BigDecimal("380.00"));
-        createShow(m4, tMum2, sMum3, today, LocalTime.of(18, 30), LocalTime.of(20, 50), "4DX Motion Experience", ScreenFormat.FOUR_DX, new BigDecimal("420.00"));
+        // Mumbai Shows (covers IMAX, Atmos, Flagship, Playhouse, 4DX, Insignia, Classic Single Screen, Drive-In)
+        createShow(m1, tMum1, sMumImax, today, LocalTime.of(14, 30), LocalTime.of(17, 15), "IMAX 12-Track Audio", ScreenFormat.IMAX_3D, new BigDecimal("490.00"));
+        createShow(m1, tMum1, sMumImax, today, LocalTime.of(19, 00), LocalTime.of(21, 45), "IMAX 12-Track Audio", ScreenFormat.IMAX_3D, new BigDecimal("550.00"));
+        createShow(m2, tMum1, sMumAtmos, today, LocalTime.of(16, 00), LocalTime.of(19, 00), "Dolby Atmos 64-Channel", ScreenFormat.DOLBY_ATMOS, new BigDecimal("380.00"));
+        createShow(m3, tMum1, sMumFlagship, today, LocalTime.of(20, 15), LocalTime.of(23, 05), "Flagship Dolby Atmos", ScreenFormat.DOLBY_ATMOS, new BigDecimal("420.00"));
+        createShow(m4, tMum1, sMumPlayhouse, today, LocalTime.of(12, 30), LocalTime.of(14, 50), "Kids Playhouse Audio", ScreenFormat.REGULAR_2D, new BigDecimal("320.00"));
+        createShow(m4, tMum2, sMum4dx, today, LocalTime.of(18, 30), LocalTime.of(20, 50), "4DX Motion Experience", ScreenFormat.FOUR_DX, new BigDecimal("460.00"));
+        createShow(m2, tMum2, sMumInsignia, today, LocalTime.of(21, 00), LocalTime.of(23, 55), "Insignia Luxury", ScreenFormat.DOLBY_ATMOS, new BigDecimal("750.00"));
+        createShow(m1, tMum2, sMumClassic, today, LocalTime.of(15, 15), LocalTime.of(18, 00), "Classic Heritage Stereo", ScreenFormat.REGULAR_2D, new BigDecimal("250.00"));
+        createShow(m3, tMum2, sMumDriveIn, today, LocalTime.of(21, 30), LocalTime.of(23, 55), "FM Car Audio Sync", ScreenFormat.REGULAR_2D, new BigDecimal("900.00"));
 
         // Delhi Shows
-        createShow(m1, tDel1, sDel1, today, LocalTime.of(15, 00), LocalTime.of(17, 45), "Dolby Atmos Luxury", ScreenFormat.DOLBY_ATMOS, new BigDecimal("580.00"));
-        createShow(m2, tDel1, sDel1, today, LocalTime.of(20, 00), LocalTime.of(23, 00), "Dolby Atmos Luxury", ScreenFormat.DOLBY_ATMOS, new BigDecimal("580.00"));
+        createShow(m1, tDel1, sDelLuxe, today, LocalTime.of(15, 00), LocalTime.of(17, 45), "Dolby Atmos Luxury", ScreenFormat.DOLBY_ATMOS, new BigDecimal("850.00"));
+        createShow(m2, tDel1, sDelPxl, today, LocalTime.of(18, 15), LocalTime.of(21, 15), "P[XL] Laser", ScreenFormat.IMAX_3D, new BigDecimal("480.00"));
+        createShow(m3, tDel1, sDelStandard, today, LocalTime.of(19, 30), LocalTime.of(22, 20), "Standard 2D", ScreenFormat.REGULAR_2D, new BigDecimal("300.00"));
+        createShow(m4, tDel1, sDelMx4d, today, LocalTime.of(17, 00), LocalTime.of(19, 20), "MX4D Motion", ScreenFormat.FOUR_DX, new BigDecimal("450.00"));
+        createShow(m1, tDel1, sDelSingle, today, LocalTime.of(20, 30), LocalTime.of(23, 15), "VIP Box Dolby", ScreenFormat.DOLBY_ATMOS, new BigDecimal("350.00"));
 
         // Bengaluru Shows
-        createShow(m1, tBlr1, sBlr1, today, LocalTime.of(14, 00), LocalTime.of(16, 45), "IMAX Laser 3D", ScreenFormat.IMAX_3D, new BigDecimal("450.00"));
-        createShow(m3, tBlr1, sBlr1, today, LocalTime.of(18, 30), LocalTime.of(21, 20), "IMAX Laser 3D", ScreenFormat.IMAX_3D, new BigDecimal("420.00"));
+        createShow(m1, tBlr1, sBlrImax, today, LocalTime.of(14, 00), LocalTime.of(16, 45), "IMAX Laser 3D", ScreenFormat.IMAX_3D, new BigDecimal("450.00"));
+        createShow(m2, tBlr1, sBlrOnyx, today, LocalTime.of(17, 30), LocalTime.of(20, 30), "Samsung Onyx HDR LED", ScreenFormat.DOLBY_ATMOS, new BigDecimal("460.00"));
+        createShow(m3, tBlr1, sBlrVip, today, LocalTime.of(20, 00), LocalTime.of(22, 50), "VIP Recliner Lounge", ScreenFormat.DOLBY_ATMOS, new BigDecimal("700.00"));
+        createShow(m4, tBlr1, sBlrCompact, today, LocalTime.of(15, 45), LocalTime.of(18, 05), "Compact Digital", ScreenFormat.REGULAR_2D, new BigDecimal("260.00"));
 
         // Hyderabad Shows
-        createShow(m1, tHyd1, sHyd1, today, LocalTime.of(16, 30), LocalTime.of(19, 15), "AMB Laser Immersive", ScreenFormat.DOLBY_ATMOS, new BigDecimal("400.00"));
-        createShow(m4, tHyd1, sHyd1, today, LocalTime.of(20, 00), LocalTime.of(22, 20), "AMB Laser Immersive", ScreenFormat.DOLBY_ATMOS, new BigDecimal("350.00"));
+        createShow(m1, tHyd1, sHydAtmos, today, LocalTime.of(16, 30), LocalTime.of(19, 15), "AMB Laser Immersive", ScreenFormat.DOLBY_ATMOS, new BigDecimal("400.00"));
+        createShow(m4, tHyd1, sHydIce, today, LocalTime.of(19, 00), LocalTime.of(21, 20), "ScreenX 270°", ScreenFormat.FOUR_DX, new BigDecimal("440.00"));
+        createShow(m2, tHyd1, sHydCorner, today, LocalTime.of(21, 00), LocalTime.of(23, 55), "Digital 2D", ScreenFormat.REGULAR_2D, new BigDecimal("280.00"));
 
-        log.info("Catalog seeding finished successfully!");
+        log.info("Catalog seeding finished successfully with all 18 cinema layouts!");
     }
 
-    private Screen createScreenWithSeats(Theatre theatre, String screenName, ScreenFormat format, int rows, int seatsPerRow) {
+    private Screen createScreenFromLayout(Theatre theatre, String screenName, String layoutCode) {
+        CinemaLayoutTemplateRegistry.LayoutMetadata meta = layoutRegistry.getMetadata(layoutCode);
         Screen screen = screenRepository.save(Screen.builder()
                 .theatre(theatre)
                 .name(screenName)
-                .screenFormat(format)
-                .totalRows(rows)
-                .seatsPerRow(seatsPerRow)
-                .totalCapacity(rows * seatsPerRow)
+                .screenFormat(meta.defaultFormat())
+                .layoutCode(meta.id())
+                .layoutCategory(meta.category())
+                .seatUnit(meta.seatUnit())
+                .totalRows(meta.totalRows())
+                .seatsPerRow(meta.seatsPerRow())
+                .totalCapacity(0)
                 .build());
 
-        List<ScreenSeat> seats = new ArrayList<>();
-        for (int r = 0; r < rows; r++) {
-            char rowChar = (char) ('A' + r);
-            String rowName = String.valueOf(rowChar);
-
-            // Tier assignment: A-B = SILVER, C-F = GOLD, G-H = PLATINUM
-            SeatTier tier;
-            if (r < 2) {
-                tier = SeatTier.SILVER;
-            } else if (r < 6) {
-                tier = SeatTier.GOLD;
-            } else {
-                tier = SeatTier.PLATINUM;
-            }
-
-            for (int c = 1; c <= seatsPerRow; c++) {
-                String seatNumber = rowName + c;
-                boolean isAccessible = (r == 0 && (c == 1 || c == seatsPerRow));
-
-                seats.add(ScreenSeat.builder()
-                        .screen(screen)
-                        .seatNumber(seatNumber)
-                        .rowName(rowName)
-                        .colIndex(c)
-                        .defaultTier(tier)
-                        .isAccessible(isAccessible)
-                        .build());
-            }
-        }
+        List<ScreenSeat> seats = layoutRegistry.buildSeatsForLayout(screen, layoutCode);
         screenSeatRepository.saveAll(seats);
-        return screen;
+        screen.setTotalCapacity(seats.size());
+        return screenRepository.save(screen);
     }
 
     private void createShow(Movie movie, Theatre theatre, Screen screen, LocalDate date,

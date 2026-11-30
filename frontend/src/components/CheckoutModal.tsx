@@ -106,7 +106,8 @@ export default function CheckoutModal({ show, selectedSeats, onClose, onSuccess 
     } catch (err: unknown) {
       console.error("Saga error:", err);
       dispatch(setSagaStep('COMPENSATING'));
-      const message = err instanceof Error ? err.message : "Payment or Saga transaction failed. Rollback executed.";
+      const axiosMsg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      const message = axiosMsg || (err instanceof Error ? err.message : "Payment or Saga transaction failed. Rollback executed.");
       setErrorMessage(message);
     }
   };

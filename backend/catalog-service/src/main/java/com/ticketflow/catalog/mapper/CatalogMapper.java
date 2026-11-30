@@ -38,6 +38,9 @@ public class CatalogMapper {
                 .theatreId(screen.getTheatre() != null ? screen.getTheatre().getId() : null)
                 .name(screen.getName())
                 .screenFormat(screen.getScreenFormat())
+                .layoutCode(screen.getLayoutCode())
+                .layoutCategory(screen.getLayoutCategory())
+                .seatUnit(screen.getSeatUnit())
                 .totalRows(screen.getTotalRows())
                 .seatsPerRow(screen.getSeatsPerRow())
                 .totalCapacity(screen.getTotalCapacity())
@@ -73,8 +76,13 @@ public class CatalogMapper {
                 .screenId(seat.getScreen() != null ? seat.getScreen().getId() : null)
                 .seatNumber(seat.getSeatNumber())
                 .rowName(seat.getRowName())
+                .rowOrder(seat.getRowOrder())
                 .colIndex(seat.getColIndex())
                 .defaultTier(seat.getDefaultTier())
+                .tierLabel(seat.getTierLabel())
+                .seatWidth(seat.getSeatWidth())
+                .levelName(seat.getLevelName())
+                .hasWalkwayAfter(seat.getHasWalkwayAfter())
                 .isAccessible(seat.getIsAccessible())
                 .build();
     }

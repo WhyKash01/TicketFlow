@@ -8,6 +8,5 @@ import java.util.List;
 
 @Repository
 public interface ScreenSeatRepository extends JpaRepository<ScreenSeat, Long> {
-    List<ScreenSeat> findByScreenIdOrderByRowNameAscColIndexAsc(Long screenId);
+    List<ScreenSeat> findByScreenIdOrderByRowOrderAscColIndexAsc(Long screenId);
 }
-

@@ -11,7 +11,8 @@ import java.util.List;
 
 @Entity
 @Table(name = "screens", indexes = {
-        @Index(name = "idx_screen_theatre", columnList = "theatre_id")
+        @Index(name = "idx_screen_theatre", columnList = "theatre_id"),
+        @Index(name = "idx_screen_layout_code", columnList = "layoutCode")
 })
 @Getter
 @Setter
@@ -32,9 +33,19 @@ public class Screen {
     @Builder.Default
     private ScreenFormat screenFormat = ScreenFormat.REGULAR_2D;
 
-    private Integer totalRows;   // e.g. 8 (A to H)
-    private Integer seatsPerRow; // e.g. 12
-    private Integer totalCapacity; // e.g. 96
+    @Column(length = 50)
+    private String layoutCode; // e.g. "compact_multiplex", "imax", "classic_single_screen"
+
+    @Column(length = 30)
+    private String layoutCategory; // multiplex, plf, 4d, luxury, single_screen, drive_in
+
+    @Column(length = 20)
+    @Builder.Default
+    private String seatUnit = "seat"; // seat | car_bays
+
+    private Integer totalRows;
+    private Integer seatsPerRow;
+    private Integer totalCapacity;
 
     @Builder.Default
     private Boolean isActive = true;

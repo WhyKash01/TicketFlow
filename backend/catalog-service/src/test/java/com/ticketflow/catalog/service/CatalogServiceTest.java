@@ -1,5 +1,6 @@
 package com.ticketflow.catalog.service;
 
+import com.ticketflow.catalog.config.CinemaLayoutTemplateRegistry;
 import com.ticketflow.catalog.mapper.CatalogMapper;
 import com.ticketflow.catalog.model.*;
 import com.ticketflow.catalog.repository.*;
@@ -48,7 +49,8 @@ class CatalogServiceTest {
                 screenSeatRepository,
                 showRepository,
                 showPriceTierRepository,
-                new CatalogMapper()
+                new CatalogMapper(),
+                new CinemaLayoutTemplateRegistry()
         );
     }
 

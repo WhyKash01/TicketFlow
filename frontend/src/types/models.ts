@@ -92,8 +92,14 @@ export interface Seat {
   showId: number;
   seatNumber: string;
   rowName: string;
+  rowOrder?: number;
   colIndex: number;
   tier: SeatTier;
+  tierLabel?: string;
+  seatWidth?: number;
+  levelName?: string;
+  hasWalkwayAfter?: boolean;
+  isAccessible?: boolean;
   price: number;
   status: SeatStatus;
   lockedByUserId?: string | null;

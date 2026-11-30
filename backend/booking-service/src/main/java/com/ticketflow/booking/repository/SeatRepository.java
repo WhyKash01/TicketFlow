@@ -9,8 +9,7 @@ import java.util.List;
 
 @Repository
 public interface SeatRepository extends JpaRepository<Seat, Long> {
-    List<Seat> findByShowIdOrderByRowNameAscColIndexAsc(Long showId);
+    List<Seat> findByShowIdOrderByRowOrderAscColIndexAsc(Long showId);
     List<Seat> findByShowIdAndRowNameOrderByColIndexAsc(Long showId, String rowName);
     List<Seat> findByShowIdAndTierOrderByRowNameAscColIndexAsc(Long showId, SeatTier tier);
 }
-

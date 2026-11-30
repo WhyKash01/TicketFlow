@@ -1,5 +1,6 @@
 package com.ticketflow.catalog.service;
 
+import com.ticketflow.catalog.config.CinemaLayoutTemplateRegistry;
 import com.ticketflow.catalog.mapper.CatalogMapper;
 import com.ticketflow.catalog.model.*;
 import com.ticketflow.catalog.repository.*;
@@ -37,6 +38,7 @@ public class CatalogService {
     private final ShowRepository showRepository;
     private final ShowPriceTierRepository showPriceTierRepository;
     private final CatalogMapper catalogMapper;
+    private final CinemaLayoutTemplateRegistry layoutRegistry;
 
     @Transactional(readOnly = true)
     @Cacheable(value = "movies", key = "'all'")
@@ -130,7 +132,7 @@ public class CatalogService {
 
     @Transactional(readOnly = true)
     public List<ScreenSeatDto> getScreenSeats(Long screenId) {
-        return screenSeatRepository.findByScreenIdOrderByRowNameAscColIndexAsc(screenId).stream()
+        return screenSeatRepository.findByScreenIdOrderByRowOrderAscColIndexAsc(screenId).stream()
                 .map(catalogMapper::toScreenSeatDto)
                 .toList();
     }
@@ -258,33 +260,63 @@ public class CatalogService {
         Theatre theatre = theatreRepository.findById(theatreId)
                 .orElseThrow(() -> new IllegalArgumentException("Theatre not found with id: " + theatreId));
 
-        int rows = (screenRequest.getTotalRows() != null && screenRequest.getTotalRows() > 0) ? screenRequest.getTotalRows() : 8;
-        int cols = (screenRequest.getSeatsPerRow() != null && screenRequest.getSeatsPerRow() > 0) ? screenRequest.getSeatsPerRow() : 12;
+        String layoutCode = screenRequest.getLayoutCode();
+        Screen screen;
+        List<ScreenSeat> seats;
 
-        Screen screen = screenRepository.save(Screen.builder()
-                .theatre(theatre)
-                .name(screenRequest.getName())
-                .screenFormat(screenRequest.getScreenFormat() != null ? screenRequest.getScreenFormat() : ScreenFormat.REGULAR_2D)
-                .totalRows(rows)
-                .seatsPerRow(cols)
-                .totalCapacity(rows * cols)
-                .isActive(true)
-                .build());
+        if (layoutCode != null && !layoutCode.isBlank()) {
+            CinemaLayoutTemplateRegistry.LayoutMetadata meta = layoutRegistry.getMetadata(layoutCode);
+            screen = screenRepository.save(Screen.builder()
+                    .theatre(theatre)
+                    .name(screenRequest.getName())
+                    .screenFormat(screenRequest.getScreenFormat() != null ? screenRequest.getScreenFormat() : meta.defaultFormat())
+                    .layoutCode(meta.id())
+                    .layoutCategory(meta.category())
+                    .seatUnit(meta.seatUnit())
+                    .totalRows(meta.totalRows())
+                    .seatsPerRow(meta.seatsPerRow())
+                    .totalCapacity(meta.totalRows() * meta.seatsPerRow())
+                    .isActive(true)
+                    .build());
+            seats = layoutRegistry.buildSeatsForLayout(screen, meta.id());
+            screen.setTotalCapacity(seats.size());
+            screen = screenRepository.save(screen);
+        } else {
+            int rows = (screenRequest.getTotalRows() != null && screenRequest.getTotalRows() > 0) ? screenRequest.getTotalRows() : 8;
+            int cols = (screenRequest.getSeatsPerRow() != null && screenRequest.getSeatsPerRow() > 0) ? screenRequest.getSeatsPerRow() : 12;
 
-        List<ScreenSeat> seats = new ArrayList<>();
-        for (int r = 0; r < rows; r++) {
-            String rowName = String.valueOf((char) ('A' + r));
-            SeatTier tier = (r < 2) ? SeatTier.SILVER : (r < 6 ? SeatTier.GOLD : SeatTier.PLATINUM);
-            for (int c = 1; c <= cols; c++) {
-                boolean isAccessible = (r == 0 && (c == 1 || c == cols));
-                seats.add(ScreenSeat.builder()
-                        .screen(screen)
-                        .seatNumber(rowName + c)
-                        .rowName(rowName)
-                        .colIndex(c)
-                        .defaultTier(tier)
-                        .isAccessible(isAccessible)
-                        .build());
+            screen = screenRepository.save(Screen.builder()
+                    .theatre(theatre)
+                    .name(screenRequest.getName())
+                    .screenFormat(screenRequest.getScreenFormat() != null ? screenRequest.getScreenFormat() : ScreenFormat.REGULAR_2D)
+                    .seatUnit(screenRequest.getSeatUnit() != null ? screenRequest.getSeatUnit() : "seat")
+                    .totalRows(rows)
+                    .seatsPerRow(cols)
+                    .totalCapacity(rows * cols)
+                    .isActive(true)
+                    .build());
+
+            seats = new ArrayList<>();
+            for (int r = 0; r < rows; r++) {
+                String rowName = String.valueOf((char) ('A' + r));
+                SeatTier tier = (r < 2) ? SeatTier.SILVER : (r < 6 ? SeatTier.GOLD : SeatTier.PLATINUM);
+                String tierLabel = (r < 2) ? "Classic" : (r < 6 ? "Prime" : "Recliner");
+                for (int c = 1; c <= cols; c++) {
+                    boolean isAccessible = (r == 0 && (c == 1 || c == cols));
+                    seats.add(ScreenSeat.builder()
+                            .screen(screen)
+                            .seatNumber(rowName + c)
+                            .rowName(rowName)
+                            .rowOrder(r + 1)
+                            .colIndex(c)
+                            .defaultTier(tier)
+                            .tierLabel(tierLabel)
+                            .seatWidth(tier == SeatTier.PLATINUM ? 1.5 : 1.0)
+                            .levelName("Main")
+                            .hasWalkwayAfter(false)
+                            .isAccessible(isAccessible)
+                            .build());
+                }
             }
         }
         screenSeatRepository.saveAll(seats);
@@ -292,7 +324,7 @@ public class CatalogService {
         theatre.setTotalScreens((theatre.getTotalScreens() != null ? theatre.getTotalScreens() : 0) + 1);
         theatreRepository.save(theatre);
 
-        log.info("Added screen '{}' ({}x{}) to theatre id={}", screen.getName(), rows, cols, theatreId);
+        log.info("Added screen '{}' (layout={}, capacity={}) to theatre id={}", screen.getName(), screen.getLayoutCode(), screen.getTotalCapacity(), theatreId);
         return catalogMapper.toScreenDto(screen);
     }
 

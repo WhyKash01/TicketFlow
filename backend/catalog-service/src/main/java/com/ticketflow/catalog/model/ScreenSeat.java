@@ -7,7 +7,7 @@ import lombok.*;
 
 @Entity
 @Table(name = "screen_seats", indexes = {
-        @Index(name = "idx_screen_seat", columnList = "screen_id, rowName, colIndex")
+        @Index(name = "idx_screen_seat", columnList = "screen_id, rowOrder, colIndex")
 })
 @Getter
 @Setter
@@ -26,20 +26,36 @@ public class ScreenSeat {
     private Screen screen;
 
     @Column(nullable = false, length = 10)
-    private String seatNumber; // "A1", "D5"
+    private String seatNumber; // "A1", "BA5"
 
     @Column(nullable = false, length = 5)
-    private String rowName; // "A", "B", "C"
+    private String rowName; // "A", "B", "BA"
 
     @Column(nullable = false)
-    private Integer colIndex; // 1, 2, 3...
+    @Builder.Default
+    private Integer rowOrder = 0; // Front -> Back index
+
+    @Column(nullable = false)
+    private Integer colIndex; // 1-indexed column
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     @Builder.Default
     private SeatTier defaultTier = SeatTier.GOLD;
 
+    @Column(length = 40)
+    private String tierLabel; // e.g. "Classic", "RoyalRecliner", "Balcony", "4DX"
+
+    @Builder.Default
+    private Double seatWidth = 1.0; // 1.0 standard, 1.5/2.0 recliner
+
+    @Column(length = 20)
+    @Builder.Default
+    private String levelName = "MAIN"; // MAIN, LOWER, BALCONY
+
+    @Builder.Default
+    private Boolean hasWalkwayAfter = false;
+
     @Builder.Default
     private Boolean isAccessible = false; // Wheelchair friendly
 }
-
