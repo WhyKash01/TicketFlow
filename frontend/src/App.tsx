@@ -4,6 +4,7 @@ import HomePage from './components/HomePage';
 import MovieDetailPage from './components/MovieDetailPage';
 import SeatBookingPage from './components/SeatBookingPage';
 import MyBookingsPage from './components/MyBookingsPage';
+import AdminDashboard from './components/AdminDashboard';
 import AuthModal from './components/AuthModal';
 import { useAppDispatch, useAppSelector } from './store/hooks';
 import { setSelectedMovie, setSelectedShow } from './store/slices/bookingSlice';
@@ -11,7 +12,7 @@ import { updateUser, logout } from './store/slices/authSlice';
 import { authApi } from './api/client';
 import { Movie, Show } from './types/models';
 
-type PageState = 'home' | 'movie-detail' | 'seat-booking' | 'my-bookings';
+type PageState = 'home' | 'movie-detail' | 'seat-booking' | 'my-bookings' | 'admin';
 
 export default function App() {
   const dispatch = useAppDispatch();
@@ -97,6 +98,10 @@ export default function App() {
 
         {currentPage === 'my-bookings' && (
           <MyBookingsPage onBackToHome={() => setCurrentPage('home')} />
+        )}
+
+        {currentPage === 'admin' && (
+          <AdminDashboard onBackToHome={() => setCurrentPage('home')} />
         )}
       </main>
 

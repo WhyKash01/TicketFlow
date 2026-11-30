@@ -2,10 +2,15 @@ export type SeatTier = 'PLATINUM' | 'GOLD' | 'SILVER' | 'VIP';
 export type SeatStatus = 'AVAILABLE' | 'LOCKED' | 'BOOKED' | 'BLOCKED';
 export type BookingStatus = 'PENDING' | 'SEATS_LOCKED' | 'PAYMENT_PENDING' | 'CONFIRMED' | 'CANCELLED' | 'EXPIRED' | 'REFUNDED';
 export type PaymentStatus = 'INITIATED' | 'PENDING' | 'SUCCESS' | 'FAILED' | 'REFUNDED';
+export type PaymentProvider = 'MOCK' | 'RAZORPAY' | 'STRIPE';
+export type ScreenFormat = 'REGULAR_2D' | 'IMAX_3D' | 'FOUR_DX' | 'DOLBY_ATMOS';
+export type ShowStatus = 'OPEN' | 'HOUSEFULL' | 'CANCELLED' | 'COMPLETED';
+export type NotificationChannel = 'EMAIL' | 'SMS' | 'WHATSAPP' | 'PUSH';
 
 export interface Movie {
   id: number;
   title: string;
+  slug?: string;
   description: string;
   genre: string;
   language: string;
@@ -17,6 +22,7 @@ export interface Movie {
   trailerUrl?: string;
   releaseDate?: string;
   isTrending?: boolean;
+  isActive?: boolean;
 }
 
 export interface EventItem {
@@ -32,6 +38,17 @@ export interface EventItem {
   isFeatured?: boolean;
 }
 
+export interface Screen {
+  id: number;
+  theatreId?: number;
+  name: string;
+  screenFormat: ScreenFormat | string;
+  totalRows: number;
+  seatsPerRow: number;
+  totalCapacity: number;
+  isActive?: boolean;
+}
+
 export interface Theatre {
   id: number;
   name: string;
@@ -39,15 +56,15 @@ export interface Theatre {
   city: string;
   location?: string;
   address?: string;
+  totalScreens?: number;
+  isActive?: boolean;
+  screens?: Screen[];
 }
 
-export interface Screen {
-  id: number;
-  name: string;
-  screenFormat: string;
-  totalRows: number;
-  seatsPerRow: number;
-  totalCapacity: number;
+export interface ShowPriceTier {
+  id?: number;
+  tier: SeatTier;
+  price: number;
 }
 
 export interface Show {
@@ -64,7 +81,10 @@ export interface Show {
   startTime: string;
   endTime?: string;
   soundExperience?: string;
+  screenFormat?: ScreenFormat | string;
   basePrice: number;
+  status?: ShowStatus;
+  priceTiers?: ShowPriceTier[];
 }
 
 export interface Seat {
@@ -80,6 +100,16 @@ export interface Seat {
   lockExpiresAtEpochMs?: number;
 }
 
+export interface BookingItem {
+  id?: number;
+  showSeatId: number;
+  seatNumber: string;
+  rowName: string;
+  colIndex: number;
+  tier: SeatTier;
+  price: number;
+}
+
 export interface Booking {
   bookingId: string;
   bookingReference: string;
@@ -93,11 +123,91 @@ export interface Booking {
   showTime: string;
   seatIds?: number[];
   seatNumbers: string[];
+  items?: BookingItem[];
+  basePrice?: number | string;
+  convenienceFee?: number | string;
+  taxes?: number | string;
   totalAmount: number | string;
   status: BookingStatus;
   paymentTransactionId?: string;
   qrCodePayload?: string;
+  expiresAt?: string;
   createdAt: string;
+  message?: string;
+}
+
+export interface PageResponse<T> {
+  content: T[];
+  totalElements: number;
+  totalPages: number;
+  number: number;
+  size: number;
+  first: boolean;
+  last: boolean;
+}
+
+export interface ShowOccupancySummary {
+  showId: number;
+  totalSeats: number;
+  availableSeats: number;
+  lockedSeats: number;
+  bookedSeats: number;
+  occupancyPercent: number;
+}
+
+export interface TicketVerificationResult {
+  valid: boolean;
+  bookingId?: string;
+  bookingReference?: string;
+  showId?: number;
+  movieTitle?: string;
+  theatreName?: string;
+  screenName?: string;
+  showTime?: string;
+  seatNumbers?: string[];
+  status?: string;
+  message: string;
+}
+
+export interface PaymentResponseItem {
+  transactionId: string;
+  bookingId: string;
+  amount: number | string;
+  status: PaymentStatus;
+  provider?: PaymentProvider;
+  gatewayReference?: string;
+  failureReason?: string;
+  refundReference?: string;
+  refundedAmount?: number | string;
+  timestamp?: string;
+}
+
+export interface RefundResponseItem {
+  refundId: string;
+  transactionId: string;
+  bookingId: string;
+  refundAmount: number | string;
+  refundReference?: string;
+  status: string;
+  reason?: string;
+  timestamp?: string;
+}
+
+export interface NotificationItem {
+  id: number;
+  recipient: string;
+  channel: NotificationChannel;
+  subject: string;
+  messageBody: string;
+  templateCode?: string;
+  bookingReference?: string;
+  bookingId?: string;
+  userId?: string;
+  status: string;
+  deliveryProvider?: string;
+  isRead: boolean;
+  sentAt: string;
+  readAt?: string;
 }
 
 export interface ApiResponse<T> {
@@ -157,4 +267,3 @@ export interface LoginRequest {
   email: string;
   password: string;
 }
-

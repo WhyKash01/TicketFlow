@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { X, CreditCard, ArrowRight, RotateCcw, LogIn, CheckCircle2 } from 'lucide-react';
 import { bookingApi, paymentApi } from '@/api/client';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
-import { addConfirmedBooking, setSagaStep } from '@/store/slices/bookingSlice';
+import { addConfirmedBooking, setLockExpiresAt, setSagaStep } from '@/store/slices/bookingSlice';
 import { openAuthModal } from '@/store/slices/authSlice';
-import { Show, Seat, Booking } from '@/types/models';
+import { Show, Seat, Booking, PaymentProvider } from '@/types/models';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -21,6 +21,7 @@ export default function CheckoutModal({ show, selectedSeats, onClose, onSuccess 
   const { currentUser, sagaStep } = useAppSelector((state) => state.booking);
   const { user, isAuthenticated } = useAppSelector((state) => state.auth);
   const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'CARD' | 'NETBANKING'>('UPI');
+  const [paymentProvider, setPaymentProvider] = useState<PaymentProvider>('MOCK');
   const [simulateFailure, setSimulateFailure] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -49,6 +50,9 @@ export default function CheckoutModal({ show, selectedSeats, onClose, onSuccess 
       if (!lockRes.data || !lockRes.data.locked) {
         throw new Error(lockRes.message || "Failed to acquire distributed Redis seat lock.");
       }
+      if (lockRes.data.expiresAtEpochMs) {
+        dispatch(setLockExpiresAt(lockRes.data.expiresAtEpochMs));
+      }
 
       // SAGA Step 2: Initiate Booking
       dispatch(setSagaStep('INITIATING'));
@@ -74,9 +78,10 @@ export default function CheckoutModal({ show, selectedSeats, onClose, onSuccess 
       
       const paymentRes = await paymentApi.processPayment({
         bookingId: booking.bookingId,
-        userId: currentUser.id,
+        userId: effectiveUserId,
         amount: grandTotal,
         paymentMethod,
+        provider: paymentProvider,
         idempotencyKey,
         simulateFailure
       });
@@ -94,6 +99,7 @@ export default function CheckoutModal({ show, selectedSeats, onClose, onSuccess 
       };
 
       dispatch(addConfirmedBooking(confirmedBooking));
+      dispatch(setLockExpiresAt(null));
       dispatch(setSagaStep('IDLE'));
       onSuccess(confirmedBooking);
 
@@ -175,6 +181,27 @@ export default function CheckoutModal({ show, selectedSeats, onClose, onSuccess 
             <div className="flex justify-between text-sm font-bold text-white pt-1">
               <span>Grand Total</span>
               <span className="text-rose-400">₹{grandTotal}</span>
+            </div>
+          </div>
+
+          {/* Payment Provider Selector */}
+          <div>
+            <label className="text-xs font-semibold text-slate-300 block mb-2">Payment Gateway</label>
+            <div className="grid grid-cols-3 gap-2">
+              {(['MOCK', 'RAZORPAY', 'STRIPE'] as const).map((prov) => (
+                <button
+                  key={prov}
+                  type="button"
+                  onClick={() => setPaymentProvider(prov)}
+                  className={`py-1.5 px-3 rounded-xl border text-[11px] font-semibold transition-all ${
+                    paymentProvider === prov
+                      ? 'bg-indigo-600/15 border-indigo-500 text-indigo-300'
+                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {prov}
+                </button>
+              ))}
             </div>
           </div>
 

@@ -5,6 +5,16 @@ import {
   Show,
   Seat,
   Booking,
+  Theatre,
+  Screen,
+  ScreenFormat,
+  PaymentProvider,
+  PaymentResponseItem,
+  RefundResponseItem,
+  NotificationItem,
+  PageResponse,
+  ShowOccupancySummary,
+  TicketVerificationResult,
   ApiResponse,
   SeatLockResponse,
   ContiguousSeatResponse,
@@ -14,9 +24,12 @@ import {
   LoginRequest,
 } from '@/types/models';
 
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
+const USE_MOCK_FALLBACK = import.meta.env.VITE_USE_MOCK_FALLBACK === 'true';
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
-  timeout: 5000,
+  baseURL: API_BASE_URL,
+  timeout: 7000,
 });
 
 // Automatic JWT Token Attachment
@@ -247,34 +260,98 @@ export const catalogApi = {
     try {
       const res = await api.get<ApiResponse<Movie[]>>('/catalog/movies');
       return res.data.data;
-    } catch {
-      return MOCK_MOVIES;
+    } catch (err) {
+      if (USE_MOCK_FALLBACK) return MOCK_MOVIES;
+      throw err;
     }
+  },
+  filterMovies: async (params: {
+    query?: string;
+    genre?: string;
+    language?: string;
+    trending?: boolean;
+    page?: number;
+    size?: number;
+    sortBy?: string;
+    sortDir?: 'asc' | 'desc';
+  }): Promise<PageResponse<Movie>> => {
+    const res = await api.get<ApiResponse<PageResponse<Movie>>>('/catalog/movies/filter', { params });
+    return res.data.data;
   },
   getMovieById: async (id: number | string): Promise<Movie> => {
     try {
       const res = await api.get<ApiResponse<Movie>>(`/catalog/movies/${id}`);
       return res.data.data;
-    } catch {
-      return MOCK_MOVIES.find(m => m.id === Number(id)) || MOCK_MOVIES[0];
+    } catch (err) {
+      if (USE_MOCK_FALLBACK) return MOCK_MOVIES.find(m => m.id === Number(id)) || MOCK_MOVIES[0];
+      throw err;
     }
+  },
+  createMovie: async (movie: Partial<Movie>): Promise<Movie> => {
+    const res = await api.post<ApiResponse<Movie>>('/catalog/movies', movie);
+    return res.data.data;
+  },
+  updateMovie: async (id: number, movie: Partial<Movie>): Promise<Movie> => {
+    const res = await api.put<ApiResponse<Movie>>(`/catalog/movies/${id}`, movie);
+    return res.data.data;
+  },
+  deactivateMovie: async (id: number): Promise<boolean> => {
+    const res = await api.delete<ApiResponse<boolean>>(`/catalog/movies/${id}`);
+    return res.data.data;
   },
   getEvents: async (): Promise<EventItem[]> => {
     try {
       const res = await api.get<ApiResponse<EventItem[]>>('/catalog/events');
       return res.data.data;
-    } catch {
-      return MOCK_EVENTS;
+    } catch (err) {
+      if (USE_MOCK_FALLBACK) return MOCK_EVENTS;
+      throw err;
     }
+  },
+  getTheatresByCity: async (city?: string): Promise<Theatre[]> => {
+    const res = await api.get<ApiResponse<Theatre[]>>('/catalog/theatres', {
+      params: city ? { city } : undefined,
+    });
+    return res.data.data;
+  },
+  createTheatre: async (theatre: Partial<Theatre>): Promise<Theatre> => {
+    const res = await api.post<ApiResponse<Theatre>>('/catalog/theatres', theatre);
+    return res.data.data;
+  },
+  addScreenToTheatre: async (theatreId: number, screen: Partial<Screen>): Promise<Screen> => {
+    const res = await api.post<ApiResponse<Screen>>(`/catalog/theatres/${theatreId}/screens`, screen);
+    return res.data.data;
   },
   getShowsForMovie: async (movieId: number, city?: string): Promise<Show[]> => {
     try {
       const res = await api.get<ApiResponse<Show[]>>(`/catalog/shows?movieId=${movieId}&city=${city || 'Mumbai'}`);
       return res.data.data;
-    } catch {
-      return MOCK_SHOWS.filter(s => s.movieId === Number(movieId));
+    } catch (err) {
+      if (USE_MOCK_FALLBACK) return MOCK_SHOWS.filter(s => s.movieId === Number(movieId));
+      throw err;
     }
-  }
+  },
+  filterShows: async (params: {
+    movieId?: number;
+    theatreId?: number;
+    city?: string;
+    date?: string;
+    format?: ScreenFormat;
+    maxPrice?: number;
+    page?: number;
+    size?: number;
+  }): Promise<PageResponse<Show>> => {
+    const res = await api.get<ApiResponse<PageResponse<Show>>>('/catalog/shows/filter', { params });
+    return res.data.data;
+  },
+  createShow: async (show: Partial<Show>): Promise<Show> => {
+    const res = await api.post<ApiResponse<Show>>('/catalog/shows', show);
+    return res.data.data;
+  },
+  cancelShow: async (showId: number): Promise<boolean> => {
+    const res = await api.delete<ApiResponse<boolean>>(`/catalog/shows/${showId}`);
+    return res.data.data;
+  },
 };
 
 export const bookingApi = {
@@ -282,9 +359,15 @@ export const bookingApi = {
     try {
       const res = await api.get<ApiResponse<Seat[]>>(`/bookings/shows/${showId}/seats?userId=${userId || 'user_guest'}`);
       return res.data.data;
-    } catch {
-      return generateMockSeats(showId);
+    } catch (err) {
+      if (USE_MOCK_FALLBACK) return generateMockSeats(showId);
+      throw err;
     }
+  },
+  getShowLiveStreamUrl: (showId: number): string => `${API_BASE_URL}/bookings/shows/${showId}/live`,
+  getShowOccupancySummary: async (showId: number): Promise<ShowOccupancySummary> => {
+    const res = await api.get<ApiResponse<ShowOccupancySummary>>(`/bookings/shows/${showId}/summary`);
+    return res.data.data;
   },
   lockSeats: async (showId: number, userId: string, seatIds: number[]): Promise<ApiResponse<SeatLockResponse>> => {
     try {
@@ -295,19 +378,26 @@ export const bookingApi = {
         ttlSeconds: 600
       });
       return res.data;
-    } catch {
-      return {
-        success: true,
-        data: {
-          locked: true,
-          lockId: 'lock_' + Math.random().toString(36).substring(7),
-          showId,
-          lockedSeatIds: seatIds,
-          expiresAtEpochMs: Date.now() + 600000,
-          message: "Seats locked successfully for 10 minutes in Redis!"
-        }
-      };
+    } catch (err) {
+      if (USE_MOCK_FALLBACK) {
+        return {
+          success: true,
+          data: {
+            locked: true,
+            lockId: 'lock_' + Math.random().toString(36).substring(7),
+            showId,
+            lockedSeatIds: seatIds,
+            expiresAtEpochMs: Date.now() + 600000,
+            message: "Seats locked successfully for 10 minutes in Redis!"
+          }
+        };
+      }
+      throw err;
     }
+  },
+  unlockSeats: async (showId: number, userId: string, seatIds: number[]): Promise<boolean> => {
+    const res = await api.post<ApiResponse<boolean>>(`/bookings/unlock-seats?showId=${showId}&userId=${encodeURIComponent(userId)}`, seatIds);
+    return res.data.data;
   },
   autoAllocateContiguous: async (showId: number, seatCount: number, preferredTier?: string): Promise<ApiResponse<ContiguousSeatResponse>> => {
     try {
@@ -317,20 +407,23 @@ export const bookingApi = {
         preferredTier
       });
       return res.data;
-    } catch {
-      const seats = generateMockSeats(showId).filter(s => s.status === 'AVAILABLE');
-      const allocated = seats.slice(0, seatCount);
-      return {
-        success: true,
-        data: {
-          found: true,
-          showId,
-          rowName: allocated[0]?.rowName || 'D',
-          allocatedSeats: allocated,
-          algorithmUsed: 'SegmentTree-ContiguousAllocation',
-          message: `SegmentTree found ${seatCount} contiguous seats in Row ${allocated[0]?.rowName || 'D'}!`
-        }
-      };
+    } catch (err) {
+      if (USE_MOCK_FALLBACK) {
+        const seats = generateMockSeats(showId).filter(s => s.status === 'AVAILABLE');
+        const allocated = seats.slice(0, seatCount);
+        return {
+          success: true,
+          data: {
+            found: true,
+            showId,
+            rowName: allocated[0]?.rowName || 'D',
+            allocatedSeats: allocated,
+            algorithmUsed: 'SegmentTree-ContiguousAllocation',
+            message: `SegmentTree found ${seatCount} contiguous seats in Row ${allocated[0]?.rowName || 'D'}!`
+          }
+        };
+      }
+      throw err;
     }
   },
   initiateBooking: async (bookingData: {
@@ -349,41 +442,69 @@ export const bookingApi = {
     try {
       const res = await api.post<ApiResponse<Booking>>('/bookings/initiate', bookingData);
       return res.data;
-    } catch {
-      const ref = "TF-" + Math.floor(1000 + Math.random() * 9000) + "-X9K";
-      return {
-        success: true,
-        data: {
-          bookingId: 'book_' + Date.now(),
-          bookingReference: ref,
-          userId: bookingData.userId,
-          showId: bookingData.showId,
-          movieTitle: bookingData.movieTitle,
-          theatreName: bookingData.theatreName,
-          screenName: bookingData.screenName,
-          showTime: bookingData.showTime,
-          seatNumbers: bookingData.seatIds.map(id => 'Seat-' + id),
-          totalAmount: bookingData.totalAmount,
-          status: 'PAYMENT_PENDING',
-          createdAt: new Date().toISOString()
-        }
-      };
+    } catch (err) {
+      if (USE_MOCK_FALLBACK) {
+        const ref = "TF-" + Math.floor(1000 + Math.random() * 9000) + "-X9K";
+        return {
+          success: true,
+          data: {
+            bookingId: 'book_' + Date.now(),
+            bookingReference: ref,
+            userId: bookingData.userId,
+            showId: bookingData.showId,
+            movieTitle: bookingData.movieTitle,
+            theatreName: bookingData.theatreName,
+            screenName: bookingData.screenName,
+            showTime: bookingData.showTime,
+            seatNumbers: bookingData.seatIds.map(id => 'Seat-' + id),
+            totalAmount: bookingData.totalAmount,
+            status: 'PAYMENT_PENDING',
+            createdAt: new Date().toISOString()
+          }
+        };
+      }
+      throw err;
     }
   },
   confirmBooking: async (bookingId: string, transactionId: string): Promise<ApiResponse<{ bookingId: string; status: string }>> => {
     try {
       const res = await api.post<ApiResponse<{ bookingId: string; status: string }>>(`/bookings/${bookingId}/confirm?transactionId=${transactionId}`);
       return res.data;
-    } catch {
-      return {
-        success: true,
-        data: {
-          bookingId,
-          status: 'CONFIRMED'
-        }
-      };
+    } catch (err) {
+      if (USE_MOCK_FALLBACK) {
+        return {
+          success: true,
+          data: {
+            bookingId,
+            status: 'CONFIRMED'
+          }
+        };
+      }
+      throw err;
     }
-  }
+  },
+  cancelBooking: async (bookingId: string, reason = 'Cancelled by customer'): Promise<Booking> => {
+    const res = await api.post<ApiResponse<Booking>>(`/bookings/${bookingId}/cancel`, null, {
+      params: { reason },
+    });
+    return res.data.data;
+  },
+  getBookingById: async (bookingId: string): Promise<Booking> => {
+    const res = await api.get<ApiResponse<Booking>>(`/bookings/${bookingId}`);
+    return res.data.data;
+  },
+  getBookingByReference: async (bookingRef: string): Promise<Booking> => {
+    const res = await api.get<ApiResponse<Booking>>(`/bookings/reference/${encodeURIComponent(bookingRef)}`);
+    return res.data.data;
+  },
+  getUserBookings: async (userId: string): Promise<Booking[]> => {
+    const res = await api.get<ApiResponse<Booking[]>>(`/bookings/user/${encodeURIComponent(userId)}`);
+    return res.data.data;
+  },
+  verifyTicket: async (params: { qrPayload?: string; bookingReference?: string }): Promise<TicketVerificationResult> => {
+    const res = await api.post<ApiResponse<TicketVerificationResult>>('/bookings/verify-ticket', null, { params });
+    return res.data.data;
+  },
 };
 
 export const paymentApi = {
@@ -393,26 +514,76 @@ export const paymentApi = {
     amount: string | number;
     paymentMethod: string;
     idempotencyKey: string;
+    provider?: PaymentProvider;
     simulateFailure?: boolean;
-  }): Promise<ApiResponse<{ transactionId: string; bookingId: string; amount: number | string; status: string }>> => {
+  }): Promise<ApiResponse<PaymentResponseItem>> => {
     try {
-      const res = await api.post('/payments/process', paymentData);
+      const res = await api.post<ApiResponse<PaymentResponseItem>>('/payments/process', paymentData);
       return res.data;
-    } catch {
-      if (paymentData.simulateFailure) {
-        throw new Error("Simulated bank payment decline (Saga compensation triggered)");
-      }
-      return {
-        success: true,
-        data: {
-          transactionId: "TX-" + Math.random().toString(36).substring(2, 10).toUpperCase(),
-          bookingId: paymentData.bookingId,
-          amount: paymentData.amount,
-          status: 'SUCCESS'
+    } catch (err) {
+      if (USE_MOCK_FALLBACK) {
+        if (paymentData.simulateFailure) {
+          throw new Error("Simulated bank payment decline (Saga compensation triggered)");
         }
-      };
+        return {
+          success: true,
+          data: {
+            transactionId: "TX-" + Math.random().toString(36).substring(2, 10).toUpperCase(),
+            bookingId: paymentData.bookingId,
+            amount: paymentData.amount,
+            status: 'SUCCESS',
+            provider: paymentData.provider || 'MOCK',
+          }
+        };
+      }
+      throw err;
     }
-  }
+  },
+  getUserPayments: async (userId: string): Promise<PaymentResponseItem[]> => {
+    const res = await api.get<ApiResponse<PaymentResponseItem[]>>(`/payments/user/${encodeURIComponent(userId)}`);
+    return res.data.data;
+  },
+  getPaymentByBooking: async (bookingId: string): Promise<PaymentResponseItem> => {
+    const res = await api.get<ApiResponse<PaymentResponseItem>>(`/payments/booking/${encodeURIComponent(bookingId)}`);
+    return res.data.data;
+  },
+  processRefund: async (refundData: {
+    bookingId?: string;
+    transactionId?: string;
+    amount?: number;
+    reason?: string;
+    idempotencyKey?: string;
+  }): Promise<RefundResponseItem> => {
+    const res = await api.post<ApiResponse<RefundResponseItem>>('/payments/refund', refundData);
+    return res.data.data;
+  },
+  getRefundsByBooking: async (bookingId: string): Promise<RefundResponseItem[]> => {
+    const res = await api.get<ApiResponse<RefundResponseItem[]>>(`/payments/booking/${encodeURIComponent(bookingId)}/refunds`);
+    return res.data.data;
+  },
+};
+
+export const notificationApi = {
+  getMyNotifications: async (): Promise<NotificationItem[]> => {
+    const res = await api.get<ApiResponse<NotificationItem[]>>('/notifications/my-notifications');
+    return res.data.data;
+  },
+  getUnreadCount: async (): Promise<number> => {
+    const res = await api.get<ApiResponse<{ unreadCount: number }>>('/notifications/my-notifications/unread-count');
+    return res.data.data.unreadCount;
+  },
+  markAsRead: async (id: number): Promise<NotificationItem> => {
+    const res = await api.patch<ApiResponse<NotificationItem>>(`/notifications/${id}/read`);
+    return res.data.data;
+  },
+  markAllAsRead: async (): Promise<number> => {
+    const res = await api.patch<ApiResponse<{ markedRead: number }>>('/notifications/my-notifications/read-all');
+    return res.data.data.markedRead;
+  },
+  getBookingNotifications: async (bookingReference: string): Promise<NotificationItem[]> => {
+    const res = await api.get<ApiResponse<NotificationItem[]>>(`/notifications/booking/${encodeURIComponent(bookingReference)}`);
+    return res.data.data;
+  },
 };
 
 export const authApi = {

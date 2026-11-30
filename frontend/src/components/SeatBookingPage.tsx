@@ -4,6 +4,7 @@ import { bookingApi } from '@/api/client';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
   setShowSeats,
+  applyLiveSeatUpdates,
   toggleSeatSelection,
   setSelectedSeatIds,
   clearSeatSelection,
@@ -27,17 +28,26 @@ interface SeatBookingPageProps {
 export default function SeatBookingPage({ show, onBack, onCompleteBooking }: SeatBookingPageProps) {
   const dispatch = useAppDispatch();
   const { currentUser, showSeats, selectedSeatIds, lockExpiresAt } = useAppSelector((state) => state.booking);
+  const { user } = useAppSelector((state) => state.auth);
+  const effectiveUserId = user ? String(user.id) : currentUser.id;
   const [isCheckoutOpen, setIsCheckoutOpen] = useState<boolean>(false);
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
-  // Load seats from backend
+  // Load seats from backend & subscribe to real-time SSE seat updates
   useEffect(() => {
     async function loadSeats() {
       setLoading(true);
       try {
-        const fetchedSeats = await bookingApi.getSeats(show.id, currentUser.id);
+        const fetchedSeats = await bookingApi.getSeats(show.id, effectiveUserId);
         dispatch(setShowSeats(fetchedSeats || []));
+
+        const myLocked = (fetchedSeats || []).find(
+          (s) => s.status === 'LOCKED' && s.lockedByUserId === effectiveUserId && s.lockExpiresAtEpochMs
+        );
+        if (myLocked?.lockExpiresAtEpochMs) {
+          dispatch(setLockExpiresAt(myLocked.lockExpiresAtEpochMs));
+        }
       } catch (err) {
         console.error("Failed to load show seats:", err);
       } finally {
@@ -45,7 +55,35 @@ export default function SeatBookingPage({ show, onBack, onCompleteBooking }: Sea
       }
     }
     loadSeats();
-  }, [show.id, currentUser.id, dispatch]);
+
+    let eventSource: EventSource | null = null;
+    try {
+      eventSource = new EventSource(bookingApi.getShowLiveStreamUrl(show.id));
+      eventSource.addEventListener('seat-update', (event: MessageEvent) => {
+        try {
+          const payload = JSON.parse(event.data);
+          if (payload?.seatIds && payload?.status) {
+            dispatch(
+              applyLiveSeatUpdates({
+                seatIds: payload.seatIds,
+                status: payload.status,
+                lockedByUserId: payload.lockedByUserId,
+                currentUserId: effectiveUserId,
+              })
+            );
+          }
+        } catch {
+          // Ignore malformed SSE payload
+        }
+      });
+    } catch {
+      // SSE optional if offline
+    }
+
+    return () => {
+      eventSource?.close();
+    };
+  }, [show.id, effectiveUserId, dispatch]);
 
   const handleToggleSeat = (seat: Seat) => {
     if (seat.status !== 'AVAILABLE') return;

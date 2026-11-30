@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Play, Star, ChevronRight, Sparkles, Layers, ShieldCheck, Cpu, MapPin } from 'lucide-react';
+import { Play, Star, ChevronRight, ChevronLeft, Sparkles, Layers, ShieldCheck, Cpu, Search, MapPin } from 'lucide-react';
 import { catalogApi } from '@/api/client';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { setMovies, setEvents, setSelectedGenre, setLoading } from '@/store/slices/catalogSlice';
@@ -18,29 +18,64 @@ export default function HomePage({ onSelectMovie, onSelectEvent }: HomePageProps
   const { selectedCity } = useAppSelector((state) => state.city);
   const { movies, events, selectedGenre, loading } = useAppSelector((state) => state.catalog);
 
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedLanguage, setSelectedLanguage] = useState('ALL');
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+
   useEffect(() => {
-    async function loadData() {
-      dispatch(setLoading(true));
+    async function loadEvents() {
       try {
-        const [movieList, eventList] = await Promise.all([
-          catalogApi.getMovies(),
-          catalogApi.getEvents()
-        ]);
-        dispatch(setMovies(movieList || []));
+        const eventList = await catalogApi.getEvents();
         dispatch(setEvents(eventList || []));
       } catch (err) {
-        console.error("Failed to load catalog data:", err);
-      } finally {
-        dispatch(setLoading(false));
+        console.error("Failed to load events:", err);
       }
     }
-    loadData();
+    loadEvents();
   }, [selectedCity, dispatch]);
 
-  const genres = ['ALL', 'Sci-Fi / Adventure', 'Biography / Drama', 'Action'];
-  const filteredMovies = selectedGenre === 'ALL' 
-    ? movies 
-    : movies.filter(m => m.genre?.toLowerCase().includes(selectedGenre.toLowerCase()));
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(async () => {
+      dispatch(setLoading(true));
+      try {
+        const pageRes = await catalogApi.filterMovies({
+          query: searchQuery.trim() || undefined,
+          genre: selectedGenre !== 'ALL' ? selectedGenre : undefined,
+          language: selectedLanguage !== 'ALL' ? selectedLanguage : undefined,
+          page,
+          size: 10,
+        });
+        if (active) {
+          dispatch(setMovies(pageRes.content || []));
+          setTotalPages(Math.max(pageRes.totalPages || 1, 1));
+        }
+      } catch {
+        // Fallback to getMovies if offline mock mode is enabled
+        try {
+          const movieList = await catalogApi.getMovies();
+          if (active) {
+            dispatch(setMovies(movieList || []));
+            setTotalPages(1);
+          }
+        } catch (innerErr) {
+          console.error("Failed to load catalog movies:", innerErr);
+        }
+      } finally {
+        if (active) dispatch(setLoading(false));
+      }
+    }, 200);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [selectedCity, searchQuery, selectedGenre, selectedLanguage, page, dispatch]);
+
+  const genres = ['ALL', 'Sci-Fi', 'Drama', 'Action', 'Animation'];
+  const languages = ['ALL', 'English', 'Hindi', 'Tamil'];
+  const filteredMovies = movies;
 
   const featuredMovie = movies[0];
 
@@ -164,24 +199,65 @@ export default function HomePage({ onSelectMovie, onSelectEvent }: HomePageProps
             <p className="text-xs text-slate-400 mt-0.5">Explore movies playing in cinemas across {selectedCity}</p>
           </div>
 
-          {/* Genre Filters */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {genres.map(g => (
-              <Button
-                key={g}
-                variant={selectedGenre === g ? 'default' : 'outline'}
-                size="sm"
-                onClick={() => dispatch(setSelectedGenre(g))}
-                className="text-xs whitespace-nowrap"
-              >
-                {g}
-              </Button>
-            ))}
+          {/* Search, Language & Genre Filters */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(0);
+                }}
+                placeholder="Search movies..."
+                className="pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-500 w-44"
+              />
+            </div>
+
+            <select
+              value={selectedLanguage}
+              onChange={(e) => {
+                setSelectedLanguage(e.target.value);
+                setPage(0);
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-rose-500"
+            >
+              {languages.map(lang => (
+                <option key={lang} value={lang}>
+                  {lang === 'ALL' ? 'All Languages' : lang}
+                </option>
+              ))}
+            </select>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              {genres.map(g => (
+                <Button
+                  key={g}
+                  variant={selectedGenre === g ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => {
+                    dispatch(setSelectedGenre(g));
+                    setPage(0);
+                  }}
+                  className="text-xs whitespace-nowrap"
+                >
+                  {g}
+                </Button>
+              ))}
+            </div>
           </div>
         </div>
 
         {/* Movie Cards Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+        {loading ? (
+          <div className="p-8 text-center text-xs text-slate-400">Loading movies...</div>
+        ) : filteredMovies.length === 0 ? (
+          <div className="p-8 text-center bg-slate-900/40 border border-slate-800 rounded-2xl text-xs text-slate-400">
+            No movies match your current filters.
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
           {filteredMovies.map(movie => (
             <Card
               key={movie.id}
@@ -214,7 +290,37 @@ export default function HomePage({ onSelectMovie, onSelectEvent }: HomePageProps
               </CardContent>
             </Card>
           ))}
-        </div>
+          </div>
+        )}
+
+        {/* Pagination Controls */}
+        {totalPages > 1 && (
+          <div className="flex items-center justify-center gap-3 pt-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page === 0}
+              onClick={() => setPage(p => Math.max(0, p - 1))}
+              className="text-xs gap-1"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              Prev
+            </Button>
+            <span className="text-xs text-slate-400">
+              Page {page + 1} of {totalPages}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page + 1 >= totalPages}
+              onClick={() => setPage(p => p + 1)}
+              className="text-xs gap-1"
+            >
+              Next
+              <ChevronRight className="w-3.5 h-3.5" />
+            </Button>
+          </div>
+        )}
       </section>
 
       {/* Live Events Section */}

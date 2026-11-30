@@ -1,5 +1,5 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import { Booking, Movie, Show, Seat } from '@/types/models';
+import { Booking, Movie, Show, Seat, SeatStatus } from '@/types/models';
 
 export type SagaStep = 'IDLE' | 'LOCKING' | 'INITIATING' | 'PAYING' | 'CONFIRMING' | 'COMPENSATING';
 
@@ -61,6 +61,20 @@ export const bookingSlice = createSlice({
     setShowSeats: (state, action: PayloadAction<Seat[]>) => {
       state.showSeats = action.payload;
     },
+    applyLiveSeatUpdates: (
+      state,
+      action: PayloadAction<{ seatIds: number[]; status: SeatStatus; lockedByUserId?: string; currentUserId?: string }>
+    ) => {
+      const { seatIds, status, lockedByUserId, currentUserId } = action.payload;
+      state.showSeats = state.showSeats.map((seat) =>
+        seatIds.includes(seat.id)
+          ? { ...seat, status, lockedByUserId: status === 'LOCKED' ? (lockedByUserId || null) : null }
+          : seat
+      );
+      if (status !== 'AVAILABLE' && lockedByUserId !== (currentUserId || state.currentUser.id)) {
+        state.selectedSeatIds = state.selectedSeatIds.filter((id) => !seatIds.includes(id));
+      }
+    },
     toggleSeatSelection: (state, action: PayloadAction<number>) => {
       const seatId = action.payload;
       if (state.selectedSeatIds.includes(seatId)) {
@@ -91,6 +105,24 @@ export const bookingSlice = createSlice({
         console.error('Failed to persist booking', e);
       }
     },
+    setUserBookings: (state, action: PayloadAction<Booking[]>) => {
+      state.userBookings = action.payload;
+      try {
+        localStorage.setItem('ticketflow_user_bookings', JSON.stringify(state.userBookings));
+      } catch {
+        // ignore storage quota errors
+      }
+    },
+    updateBookingInList: (state, action: PayloadAction<Booking>) => {
+      state.userBookings = state.userBookings.map((b) =>
+        b.bookingId === action.payload.bookingId ? action.payload : b
+      );
+      try {
+        localStorage.setItem('ticketflow_user_bookings', JSON.stringify(state.userBookings));
+      } catch {
+        // ignore
+      }
+    },
   },
 });
 
@@ -98,12 +130,15 @@ export const {
   setSelectedMovie,
   setSelectedShow,
   setShowSeats,
+  applyLiveSeatUpdates,
   toggleSeatSelection,
   setSelectedSeatIds,
   clearSeatSelection,
   setLockExpiresAt,
   setSagaStep,
   addConfirmedBooking,
+  setUserBookings,
+  updateBookingInList,
 } = bookingSlice.actions;
 
 export default bookingSlice.reducer;
