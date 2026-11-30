@@ -1,5 +1,6 @@
 package com.ticketflow.booking.saga;
 
+import com.ticketflow.booking.mapper.BookingMapper;
 import com.ticketflow.booking.messaging.BookingEventPublisher;
 import com.ticketflow.booking.model.Booking;
 import com.ticketflow.booking.model.BookingItem;
@@ -7,6 +8,7 @@ import com.ticketflow.booking.model.Seat;
 import com.ticketflow.booking.redis.RedisSeatLockService;
 import com.ticketflow.booking.repository.BookingRepository;
 import com.ticketflow.booking.repository.SeatRepository;
+import com.ticketflow.booking.service.SeatEventBroadcastService;
 import com.ticketflow.common.dto.BookingRequest;
 import com.ticketflow.common.dto.BookingResponse;
 import com.ticketflow.common.enums.BookingStatus;
@@ -34,16 +36,36 @@ public class SagaCoordinatorService {
     private final SeatRepository seatRepository;
     private final RedisSeatLockService redisSeatLockService;
     private final BookingEventPublisher eventPublisher;
+    private final BookingMapper bookingMapper;
+    private final SeatEventBroadcastService seatEventBroadcastService;
 
     /**
-     * SAGA Step 1 & 2: Validate seat locks, create booking in PAYMENT_PENDING state.
+     * SAGA Step 1 & 2: Validate seat availability & Redis locks, create booking in PAYMENT_PENDING state.
      */
     @Transactional
     public BookingResponse initiateBookingSaga(BookingRequest request) {
-        String bookingId = UUID.randomUUID().toString();
-        String bookingRef = "TF-" + (1000 + new Random().nextInt(9000)) + "-" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+        if (request.getSeatIds() == null || request.getSeatIds().isEmpty()) {
+            throw new IllegalArgumentException("At least one seatId must be provided.");
+        }
 
         List<Seat> seats = seatRepository.findAllById(request.getSeatIds());
+        if (seats.size() != request.getSeatIds().size()) {
+            throw new IllegalArgumentException("One or more requested seats do not exist.");
+        }
+
+        // Validate DB availability and Redis lock ownership
+        for (Seat seat : seats) {
+            if (seat.getStatus() == SeatStatus.BOOKED || seat.getStatus() == SeatStatus.BLOCKED) {
+                throw new IllegalStateException("Seat " + seat.getSeatNumber() + " is already " + seat.getStatus() + ".");
+            }
+            String lockOwner = redisSeatLockService.getSeatLockOwner(request.getShowId(), seat.getId());
+            if (lockOwner != null && !lockOwner.equals(request.getUserId())) {
+                throw new IllegalStateException("Seat " + seat.getSeatNumber() + " is currently locked by another user.");
+            }
+        }
+
+        String bookingId = UUID.randomUUID().toString();
+        String bookingRef = "TF-" + (1000 + new Random().nextInt(9000)) + "-" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
         List<String> seatNumbers = seats.stream().map(Seat::getSeatNumber).collect(Collectors.toList());
 
         BigDecimal basePrice = seats.stream()
@@ -121,6 +143,9 @@ public class SagaCoordinatorService {
         // 1. Mark seats as BOOKED in database with optimistic locking check
         List<Seat> seats = seatRepository.findAllById(booking.getSeatIds());
         for (Seat seat : seats) {
+            if (seat.getStatus() == SeatStatus.BOOKED) {
+                throw new IllegalStateException("Seat " + seat.getSeatNumber() + " has already been booked.");
+            }
             seat.setStatus(SeatStatus.BOOKED);
         }
         seatRepository.saveAll(seats);
@@ -136,8 +161,10 @@ public class SagaCoordinatorService {
         booking.setQrCodePayload(qrPayload);
         Booking confirmed = bookingRepository.save(booking);
 
-        // 4. Release Redis distributed locks
+        // 4. Release Redis distributed locks and notify live SSE viewers
         redisSeatLockService.unlockSeats(booking.getShowId(), booking.getUserId(), booking.getSeatIds());
+        seatEventBroadcastService.broadcastSeatUpdate(
+                confirmed.getShowId(), confirmed.getSeatIds(), SeatStatus.BOOKED, confirmed.getUserId());
 
         // 5. Publish domain event for Asynchronous Notification Service
         eventPublisher.publishBookingConfirmed(BookingConfirmedEvent.builder()
@@ -172,12 +199,33 @@ public class SagaCoordinatorService {
         booking.setStatus(BookingStatus.CANCELLED);
         Booking cancelled = bookingRepository.save(booking);
 
-        // Release Redis seat locks
-        redisSeatLockService.unlockSeats(booking.getShowId(), booking.getUserId(), booking.getSeatIds());
+        releaseLocksAndPublishCancellation(cancelled, reason);
+        return mapToResponse(cancelled, "Booking cancelled and seats unlocked.");
+    }
 
-        // Publish cancellation event
+    /**
+     * Expires an unpaid PAYMENT_PENDING booking after its lock window elapses.
+     */
+    @Transactional
+    public void expireBooking(String bookingId) {
+        Booking booking = bookingRepository.findById(bookingId).orElse(null);
+        if (booking == null || booking.getStatus() != BookingStatus.PAYMENT_PENDING) {
+            return;
+        }
+
+        booking.setStatus(BookingStatus.EXPIRED);
+        Booking expired = bookingRepository.save(booking);
+        releaseLocksAndPublishCancellation(expired, "Payment window expired");
+        log.info("Expired stale unpaid booking {} ({})", expired.getBookingReference(), expired.getBookingId());
+    }
+
+    private void releaseLocksAndPublishCancellation(Booking booking, String reason) {
+        redisSeatLockService.unlockSeats(booking.getShowId(), booking.getUserId(), booking.getSeatIds());
+        seatEventBroadcastService.broadcastSeatUpdate(
+                booking.getShowId(), booking.getSeatIds(), SeatStatus.AVAILABLE, null);
+
         eventPublisher.publishBookingCancelled(BookingCancelledEvent.builder()
-                .bookingId(bookingId)
+                .bookingId(booking.getBookingId())
                 .bookingReference(booking.getBookingReference())
                 .userId(booking.getUserId())
                 .userEmail(booking.getUserEmail())
@@ -186,26 +234,9 @@ public class SagaCoordinatorService {
                 .seatIds(booking.getSeatIds())
                 .reason(reason)
                 .build());
-
-        return mapToResponse(cancelled, "Booking cancelled and seats unlocked.");
     }
 
     private BookingResponse mapToResponse(Booking b, String message) {
-        return BookingResponse.builder()
-                .bookingId(b.getBookingId())
-                .bookingReference(b.getBookingReference())
-                .userId(b.getUserId())
-                .showId(b.getShowId())
-                .movieTitle(b.getMovieTitle())
-                .theatreName(b.getTheatreName())
-                .screenName(b.getScreenName())
-                .showTime(b.getShowTime())
-                .seatNumbers(b.getSeatNumbers())
-                .totalAmount(b.getTotalAmount())
-                .status(b.getStatus())
-                .qrCodePayload(b.getQrCodePayload())
-                .createdAt(b.getCreatedAt())
-                .message(message)
-                .build();
+        return bookingMapper.toResponse(b, message);
     }
 }

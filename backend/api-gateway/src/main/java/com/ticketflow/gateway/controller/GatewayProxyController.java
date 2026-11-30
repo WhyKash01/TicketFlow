@@ -226,7 +226,7 @@ public class GatewayProxyController {
         }
 
         // Public Booking read & calculation routes
-        if ((path.matches("^/api/bookings/shows/\\d+/seats$") && HttpMethod.GET.equals(method)) ||
+        if ((path.matches("^/api/bookings/shows/\\d+/(seats|live)$") && HttpMethod.GET.equals(method)) ||
             path.startsWith("/api/bookings/auto-allocate")) {
             return AccessRequirement.PUBLIC;
         }

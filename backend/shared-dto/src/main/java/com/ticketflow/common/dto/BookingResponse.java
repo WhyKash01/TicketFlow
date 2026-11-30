@@ -24,10 +24,15 @@ public class BookingResponse {
     private String screenName;
     private String showTime;
     private List<String> seatNumbers;
+    private List<BookingItemDto> items;
+    private BigDecimal basePrice;
+    private BigDecimal convenienceFee;
+    private BigDecimal taxes;
     private BigDecimal totalAmount;
     private BookingStatus status;
+    private String paymentTransactionId;
     private String qrCodePayload;
+    private LocalDateTime expiresAt;
     private LocalDateTime createdAt;
     private String message;
 }
-
