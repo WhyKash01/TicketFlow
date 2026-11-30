@@ -8,6 +8,10 @@ import com.ticketflow.common.enums.PaymentProvider;
 import com.ticketflow.common.enums.PaymentStatus;
 import com.ticketflow.common.events.PaymentProcessedEvent;
 import com.ticketflow.common.events.PaymentRefundedEvent;
+import com.ticketflow.payment.gateway.PaymentGatewayFactory;
+import com.ticketflow.payment.gateway.PaymentGatewayResult;
+import com.ticketflow.payment.gateway.PaymentGatewayStrategy;
+import com.ticketflow.payment.mapper.PaymentMapper;
 import com.ticketflow.payment.messaging.PaymentEventPublisher;
 import com.ticketflow.payment.model.PaymentTransaction;
 import com.ticketflow.payment.model.RefundLog;
@@ -25,6 +29,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -38,12 +43,14 @@ public class PaymentService {
     private final PaymentEventPublisher eventPublisher;
     private final RestTemplate restTemplate;
     private final StringRedisTemplate stringRedisTemplate;
+    private final PaymentGatewayFactory gatewayFactory;
+    private final PaymentMapper paymentMapper;
 
     @Value("${ticketflow.booking-service.url:http://localhost:8082}")
     private String bookingServiceUrl;
 
     /**
-     * SAGA Step 3: Process Payment with Redis Idempotency Protection.
+     * SAGA Step 3: Process Payment with Redis Idempotency Protection and Strategy Gateway.
      */
     @Transactional
     public PaymentResponse processPayment(PaymentRequest request) {
@@ -55,65 +62,91 @@ public class PaymentService {
                 ? "idempotency:pay:" + idempotencyKey
                 : null;
 
+        boolean inFlightLockAcquired = false;
+
         // 1. Fast Redis Idempotency Check
         if (redisKey != null) {
+            Boolean lockAcquired = null;
             try {
                 String cachedTxId = stringRedisTemplate.opsForValue().get(redisKey);
                 if (cachedTxId != null && !cachedTxId.equals("IN_PROGRESS")) {
                     log.info("Redis Idempotency hit for key: {} -> tx: {}", idempotencyKey, cachedTxId);
                     Optional<PaymentTransaction> cachedTx = paymentRepository.findById(cachedTxId);
                     if (cachedTx.isPresent()) {
-                        return mapToResponse(cachedTx.get());
+                        return paymentMapper.toPaymentResponse(cachedTx.get());
                     }
                 }
 
                 // Acquire in-flight lock to guard against simultaneous double-submissions
-                Boolean lockAcquired = stringRedisTemplate.opsForValue().setIfAbsent(redisKey, "IN_PROGRESS", Duration.ofMinutes(3));
-                if (Boolean.FALSE.equals(lockAcquired)) {
-                    log.warn("Concurrent duplicate payment detected for key: {}", idempotencyKey);
-                    Optional<PaymentTransaction> existing = paymentRepository.findByIdempotencyKey(idempotencyKey);
-                    if (existing.isPresent()) {
-                        return mapToResponse(existing.get());
-                    }
-                }
+                lockAcquired = stringRedisTemplate.opsForValue().setIfAbsent(redisKey, "IN_PROGRESS", Duration.ofMinutes(3));
+                inFlightLockAcquired = Boolean.TRUE.equals(lockAcquired);
             } catch (Exception e) {
                 log.warn("Redis idempotency check warning: {}", e.getMessage());
+            }
+
+            if (Boolean.FALSE.equals(lockAcquired)) {
+                log.warn("Concurrent duplicate payment detected for key: {}", idempotencyKey);
+                Optional<PaymentTransaction> existing = paymentRepository.findByIdempotencyKey(idempotencyKey);
+                if (existing.isPresent()) {
+                    return paymentMapper.toPaymentResponse(existing.get());
+                }
+                throw new IllegalStateException("Payment is already in progress for this idempotency key.");
             }
 
             // Database secondary idempotency guard
             Optional<PaymentTransaction> existing = paymentRepository.findByIdempotencyKey(idempotencyKey);
             if (existing.isPresent()) {
                 log.info("DB Idempotency hit for key: {}", idempotencyKey);
-                return mapToResponse(existing.get());
+                if (inFlightLockAcquired) {
+                    try {
+                        stringRedisTemplate.opsForValue().set(redisKey, existing.get().getTransactionId(), Duration.ofHours(24));
+                    } catch (Exception ignored) {
+                    }
+                }
+                return paymentMapper.toPaymentResponse(existing.get());
             }
         }
 
         String transactionId = "TX-" + UUID.randomUUID().toString();
         PaymentProvider provider = request.getProvider() != null ? request.getProvider() : PaymentProvider.MOCK;
-        String gatewayRef = provider.name() + "-GW-" + System.currentTimeMillis();
 
-        // 2. Gateway execution / Failure simulation for Saga testing
-        boolean isSuccess = !request.isSimulateFailure();
-        PaymentStatus finalStatus = isSuccess ? PaymentStatus.SUCCESS : PaymentStatus.FAILED;
-        String failureReason = isSuccess ? null : "Simulated bank payment decline (Saga compensation test)";
+        PaymentTransaction saved;
+        try {
+            // 2. Delegate execution to provider strategy
+            PaymentGatewayStrategy strategy = gatewayFactory.getStrategy(provider);
+            PaymentGatewayResult gatewayResult = strategy.charge(request);
 
-        PaymentTransaction transaction = PaymentTransaction.builder()
-                .transactionId(transactionId)
-                .bookingId(request.getBookingId())
-                .userId(request.getUserId())
-                .amount(request.getAmount())
-                .currency(request.getCurrency() != null ? request.getCurrency() : "INR")
-                .paymentMethod(request.getPaymentMethod() != null ? request.getPaymentMethod() : "UPI")
-                .status(finalStatus)
-                .provider(provider)
-                .gatewayReference(gatewayRef)
-                .idempotencyKey(idempotencyKey)
-                .failureReason(failureReason)
-                .refundedAmount(BigDecimal.ZERO)
-                .createdAt(LocalDateTime.now())
-                .build();
+            boolean isSuccess = gatewayResult.success();
+            PaymentStatus finalStatus = isSuccess ? PaymentStatus.SUCCESS : PaymentStatus.FAILED;
 
-        PaymentTransaction saved = paymentRepository.save(transaction);
+            PaymentTransaction transaction = PaymentTransaction.builder()
+                    .transactionId(transactionId)
+                    .bookingId(request.getBookingId())
+                    .userId(request.getUserId())
+                    .amount(request.getAmount())
+                    .currency(request.getCurrency() != null ? request.getCurrency() : "INR")
+                    .paymentMethod(request.getPaymentMethod() != null ? request.getPaymentMethod() : "UPI")
+                    .status(finalStatus)
+                    .provider(provider)
+                    .gatewayReference(gatewayResult.referenceId())
+                    .idempotencyKey(idempotencyKey)
+                    .failureReason(gatewayResult.failureReason())
+                    .refundedAmount(BigDecimal.ZERO)
+                    .createdAt(LocalDateTime.now())
+                    .build();
+
+            saved = paymentRepository.save(transaction);
+        } catch (RuntimeException ex) {
+            if (inFlightLockAcquired) {
+                try {
+                    stringRedisTemplate.delete(redisKey);
+                    log.info("Released Redis IN_PROGRESS idempotency lock after failure for key: {}", idempotencyKey);
+                } catch (Exception cleanupEx) {
+                    log.warn("Failed to release Redis idempotency lock: {}", cleanupEx.getMessage());
+                }
+            }
+            throw ex;
+        }
 
         // 3. Cache confirmed transaction in Redis with 24-hour TTL
         if (redisKey != null) {
@@ -124,22 +157,103 @@ public class PaymentService {
             }
         }
 
-        // 4. Synchronous Saga step coordination with Booking Service
+        // 4. Coordinate with Booking Service & publish RabbitMQ event
+        notifyBookingServiceAndPublishEvent(saved);
+
+        return paymentMapper.toPaymentResponse(saved);
+    }
+
+    /**
+     * Reconciles asynchronous payment gateway webhooks with Redis replay deduplication.
+     */
+    @Transactional
+    public Map<String, Object> handleWebhookEvent(
+            PaymentProvider provider,
+            String eventId,
+            String eventType,
+            String bookingId,
+            String transactionId,
+            String gatewayReference,
+            String failureReason) {
+        String dedupKey = (eventId != null && !eventId.isBlank())
+                ? "webhook:" + provider.name().toLowerCase() + ":" + eventId
+                : null;
+
+        if (dedupKey != null) {
+            try {
+                Boolean isNew = stringRedisTemplate.opsForValue().setIfAbsent(dedupKey, "PROCESSED", Duration.ofHours(24));
+                if (Boolean.FALSE.equals(isNew)) {
+                    log.info("Duplicate webhook ignored: provider={}, eventId={}", provider, eventId);
+                    return Map.of("processed", true, "duplicate", true, "eventId", eventId);
+                }
+            } catch (Exception e) {
+                log.warn("Redis webhook dedup warning: {}", e.getMessage());
+            }
+        }
+
+        Optional<PaymentTransaction> txOpt = (transactionId != null && !transactionId.isBlank())
+                ? paymentRepository.findById(transactionId)
+                : (bookingId != null && !bookingId.isBlank() ? paymentRepository.findByBookingId(bookingId) : Optional.empty());
+
+        if (txOpt.isEmpty()) {
+            log.warn("Webhook received for unknown transaction/booking: tx={}, booking={}", transactionId, bookingId);
+            return Map.of("processed", false, "reason", "Transaction not found");
+        }
+
+        PaymentTransaction tx = txOpt.get();
+        if ("payment.captured".equalsIgnoreCase(eventType) || "payment_intent.succeeded".equalsIgnoreCase(eventType)) {
+            if (tx.getStatus() != PaymentStatus.SUCCESS) {
+                tx.setStatus(PaymentStatus.SUCCESS);
+                if (gatewayReference != null && !gatewayReference.isBlank()) {
+                    tx.setGatewayReference(gatewayReference);
+                }
+                tx.setFailureReason(null);
+                PaymentTransaction saved = paymentRepository.save(tx);
+                notifyBookingServiceAndPublishEvent(saved);
+            }
+        } else if ("payment.failed".equalsIgnoreCase(eventType) || "payment_intent.payment_failed".equalsIgnoreCase(eventType)) {
+            if (tx.getStatus() != PaymentStatus.FAILED && tx.getStatus() != PaymentStatus.REFUNDED) {
+                tx.setStatus(PaymentStatus.FAILED);
+                tx.setFailureReason(failureReason != null ? failureReason : "Gateway webhook reported payment failure");
+                PaymentTransaction saved = paymentRepository.save(tx);
+                notifyBookingServiceAndPublishEvent(saved);
+            }
+        } else if ("refund.processed".equalsIgnoreCase(eventType)) {
+            tx.setStatus(PaymentStatus.REFUNDED);
+            if (gatewayReference != null && !gatewayReference.isBlank()) {
+                tx.setRefundReference(gatewayReference);
+            }
+            paymentRepository.save(tx);
+        }
+
+        return Map.of(
+                "processed", true,
+                "duplicate", false,
+                "provider", provider.name(),
+                "eventType", eventType != null ? eventType : "",
+                "transactionId", tx.getTransactionId(),
+                "status", tx.getStatus().name()
+        );
+    }
+
+    private void notifyBookingServiceAndPublishEvent(PaymentTransaction saved) {
+        boolean isSuccess = saved.getStatus() == PaymentStatus.SUCCESS;
         try {
             if (isSuccess) {
-                String confirmUrl = bookingServiceUrl + "/api/bookings/" + request.getBookingId() + "/confirm?transactionId=" + transactionId;
+                String confirmUrl = bookingServiceUrl + "/api/bookings/" + saved.getBookingId()
+                        + "/confirm?transactionId=" + saved.getTransactionId();
                 restTemplate.postForObject(confirmUrl, null, String.class);
-                log.info("Notified booking service of payment success for bookingId: {}", request.getBookingId());
-            } else {
-                String cancelUrl = bookingServiceUrl + "/api/bookings/" + request.getBookingId() + "/cancel?reason=" + failureReason;
+                log.info("Notified booking service of payment success for bookingId: {}", saved.getBookingId());
+            } else if (saved.getStatus() == PaymentStatus.FAILED) {
+                String cancelUrl = bookingServiceUrl + "/api/bookings/" + saved.getBookingId()
+                        + "/cancel?reason=" + saved.getFailureReason();
                 restTemplate.postForObject(cancelUrl, null, String.class);
-                log.warn("Notified booking service of payment failure / rollback for bookingId: {}", request.getBookingId());
+                log.warn("Notified booking service of payment failure / rollback for bookingId: {}", saved.getBookingId());
             }
         } catch (Exception e) {
             log.warn("Could not directly call booking service (is booking service online?): {}", e.getMessage());
         }
 
-        // 5. Publish Event to RabbitMQ topic exchange
         eventPublisher.publishPaymentProcessed(PaymentProcessedEvent.builder()
                 .transactionId(saved.getTransactionId())
                 .bookingId(saved.getBookingId())
@@ -148,8 +262,6 @@ public class PaymentService {
                 .status(saved.getStatus())
                 .failureReason(saved.getFailureReason())
                 .build());
-
-        return mapToResponse(saved);
     }
 
     /**
@@ -172,7 +284,7 @@ public class PaymentService {
                 if (cachedRefundId != null) {
                     Optional<RefundLog> cachedLog = refundLogRepository.findById(cachedRefundId);
                     if (cachedLog.isPresent()) {
-                        return mapToRefundResponse(cachedLog.get());
+                        return paymentMapper.toRefundResponse(cachedLog.get());
                     }
                 }
             } catch (Exception e) {
@@ -181,7 +293,7 @@ public class PaymentService {
 
             Optional<RefundLog> existing = refundLogRepository.findByIdempotencyKey(idempotencyKey);
             if (existing.isPresent()) {
-                return mapToRefundResponse(existing.get());
+                return paymentMapper.toRefundResponse(existing.get());
             }
         }
 
@@ -217,8 +329,10 @@ public class PaymentService {
                     newTotalRefunded, tx.getAmount()));
         }
 
-        // 4. Execute gateway refund reference
-        String refundRef = "REF-" + tx.getProvider().name() + "-" + System.currentTimeMillis();
+        // 4. Delegate refund execution to provider strategy
+        PaymentGatewayStrategy strategy = gatewayFactory.getStrategy(tx.getProvider());
+        PaymentGatewayResult refundResult = strategy.refund(tx, requestedAmount, request.getReason());
+        String refundRef = refundResult.referenceId();
         String refundId = UUID.randomUUID().toString();
 
         tx.setRefundedAmount(newTotalRefunded);
@@ -238,7 +352,7 @@ public class PaymentService {
                 .refundReference(refundRef)
                 .reason(request.getReason())
                 .idempotencyKey(idempotencyKey)
-                .status("REFUND_SUCCESS")
+                .status(refundResult.success() ? "REFUND_SUCCESS" : "REFUND_FAILED")
                 .createdAt(LocalDateTime.now())
                 .build();
         RefundLog savedLog = refundLogRepository.save(refundLog);
@@ -265,50 +379,41 @@ public class PaymentService {
         log.info("Saga Compensation: Refund of {} completed for bookingId: {} (ref: {})",
                 requestedAmount, tx.getBookingId(), refundRef);
 
-        return mapToRefundResponse(savedLog);
-    }
-
-    public Optional<PaymentTransaction> getPaymentById(String transactionId) {
-        return paymentRepository.findById(transactionId);
+        return paymentMapper.toRefundResponse(savedLog);
     }
 
     public Optional<PaymentTransaction> getPaymentByBookingId(String bookingId) {
         return paymentRepository.findByBookingId(bookingId);
     }
 
-    public List<RefundLog> getRefundsByTransactionId(String transactionId) {
-        return refundLogRepository.findByTransactionIdOrderByCreatedAtDesc(transactionId);
+    @Transactional(readOnly = true)
+    public Optional<PaymentResponse> getPaymentResponseById(String transactionId) {
+        return paymentRepository.findById(transactionId).map(paymentMapper::toPaymentResponse);
     }
 
-    public List<RefundLog> getRefundsByBookingId(String bookingId) {
-        return refundLogRepository.findByBookingIdOrderByCreatedAtDesc(bookingId);
+    @Transactional(readOnly = true)
+    public Optional<PaymentResponse> getPaymentResponseByBookingId(String bookingId) {
+        return paymentRepository.findByBookingId(bookingId).map(paymentMapper::toPaymentResponse);
     }
 
-    private PaymentResponse mapToResponse(PaymentTransaction tx) {
-        return PaymentResponse.builder()
-                .transactionId(tx.getTransactionId())
-                .bookingId(tx.getBookingId())
-                .amount(tx.getAmount())
-                .status(tx.getStatus())
-                .provider(tx.getProvider())
-                .gatewayReference(tx.getGatewayReference())
-                .failureReason(tx.getFailureReason())
-                .refundReference(tx.getRefundReference())
-                .refundedAmount(tx.getRefundedAmount())
-                .timestamp(tx.getCreatedAt())
-                .build();
+    @Transactional(readOnly = true)
+    public List<PaymentResponse> getPaymentResponsesByUserId(String userId) {
+        return paymentRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .map(paymentMapper::toPaymentResponse)
+                .toList();
     }
 
-    private RefundResponse mapToRefundResponse(RefundLog log) {
-        return RefundResponse.builder()
-                .refundId(log.getRefundId())
-                .transactionId(log.getTransactionId())
-                .bookingId(log.getBookingId())
-                .refundAmount(log.getRefundAmount())
-                .refundReference(log.getRefundReference())
-                .status(log.getStatus())
-                .reason(log.getReason())
-                .timestamp(log.getCreatedAt())
-                .build();
+    @Transactional(readOnly = true)
+    public List<RefundResponse> getRefundResponsesByTransactionId(String transactionId) {
+        return refundLogRepository.findByTransactionIdOrderByCreatedAtDesc(transactionId).stream()
+                .map(paymentMapper::toRefundResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<RefundResponse> getRefundResponsesByBookingId(String bookingId) {
+        return refundLogRepository.findByBookingIdOrderByCreatedAtDesc(bookingId).stream()
+                .map(paymentMapper::toRefundResponse)
+                .toList();
     }
 }

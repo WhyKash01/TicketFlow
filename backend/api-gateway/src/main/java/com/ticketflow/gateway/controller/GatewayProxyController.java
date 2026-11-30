@@ -231,6 +231,11 @@ public class GatewayProxyController {
             return AccessRequirement.PUBLIC;
         }
 
+        // Payment gateway webhooks authenticate via HMAC signature rather than user JWT
+        if (path.startsWith("/api/payments/webhook/") && HttpMethod.POST.equals(method)) {
+            return AccessRequirement.PUBLIC;
+        }
+
         // Admin Booking verification route (QR gate scanner)
         if (path.startsWith("/api/bookings/verify-ticket")) {
             return AccessRequirement.ADMIN_ONLY;

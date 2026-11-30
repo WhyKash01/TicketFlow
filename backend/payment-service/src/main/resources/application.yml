@@ -30,6 +30,8 @@ spring:
 ticketflow:
   booking-service:
     url: ${BOOKING_SERVICE_URL:http://localhost:8082}
+  webhook:
+    secret: ${PAYMENT_WEBHOOK_SECRET:ticketflow_webhook_dev_secret}
   rabbitmq:
     exchange: ticketflow.topic.exchange
     payment-routing-key: payment.processed
