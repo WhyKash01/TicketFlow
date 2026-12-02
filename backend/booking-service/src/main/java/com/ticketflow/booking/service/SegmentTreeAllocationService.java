@@ -35,7 +35,7 @@ public class SegmentTreeAllocationService {
                     .build();
         }
 
-        List<Seat> allSeats = seatRepository.findByShowIdOrderByRowNameAscColIndexAsc(showId);
+        List<Seat> allSeats = seatRepository.findByShowIdOrderByRowOrderAscColIndexAsc(showId);
         if (allSeats.isEmpty()) {
             return ContiguousSeatResponse.builder()
                     .found(false)
@@ -86,8 +86,14 @@ public class SegmentTreeAllocationService {
                             .showId(seat.getShowId())
                             .seatNumber(seat.getSeatNumber())
                             .rowName(seat.getRowName())
+                            .rowOrder(seat.getRowOrder())
                             .colIndex(seat.getColIndex())
                             .tier(seat.getTier())
+                            .tierLabel(seat.getTierLabel())
+                            .seatWidth(seat.getSeatWidth())
+                            .levelName(seat.getLevelName())
+                            .hasWalkwayAfter(seat.getHasWalkwayAfter())
+                            .isAccessible(seat.getIsAccessible())
                             .price(seat.getPrice())
                             .status(SeatStatus.AVAILABLE)
                             .build());
